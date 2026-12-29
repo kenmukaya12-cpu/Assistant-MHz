@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Assistant Mémoire RDC</title>
+<meta name="claude:search" content="Application pour préparer un mémoire de licence : compte local avec téléphone et code, formulaire par étapes, sauvegarde automatique et génération d’un document Word.">
+<style>
+:root{--bg:#f6f4ef;--c:#fff;--t:#1d2433;--m:#5d6575;--a:#14508c;--b:#d8d3c8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12151c;--c:#1b2029;--t:#e9ebf0;--m:#a2aabb;--a:#6aa9e9;--b:#343b49;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#12151c;--c:#1b2029;--t:#e9ebf0;--m:#a2aabb;--a:#6aa9e9;--b:#343b49;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:16px}h1{font-size:1.4rem;color:var(--a)}
+label{display:block;margin:14px 0 4px;font-weight:600}small{display:block;color:var(--m);font-weight:400}
+input,select,textarea,button{width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--b);background:var(--c);color:var(--t)}
+textarea{min-height:110px}button{margin-top:10px;cursor:pointer;border-color:var(--a);color:var(--a);font-weight:600}
+.row{display:flex;gap:8px}progress{width:100%}
+[hidden]{display:none!important}.q{width:34px;height:34px;padding:0;border-radius:50%}.card{border:1px solid var(--b);border-radius:12px;padding:16px;background:var(--c);text-align:center;margin-top:12px}.btn{display:block;text-align:center;margin-top:10px;padding:10px;border-radius:8px;background:#128c4a;color:#fff;text-decoration:none;font-weight:600}#ring{width:140px;height:140px;border-radius:50%;margin:auto;display:grid;place-items:center}#num{background:var(--c);width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font-size:1.6rem;font-weight:700}.pop{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:16px;z-index:9}.pop>div{background:var(--c);border-radius:12px;padding:16px;max-width:440px}button,.btn{border-radius:14px;padding:14px;border:1px solid var(--b);box-shadow:0 2px 8px #0002;font-weight:600;transition:transform .12s}
+button:active,.btn:active{transform:scale(.97)}
+#in,#fill,#gen,#next,#see,.pop button{background:linear-gradient(135deg,#1668c7,#5b3fd1);color:#fff;border:0}
+.btn{background:linear-gradient(135deg,#128c4a,#25b866)}
+[data-x],#out{color:#c0392b}
+button.q{padding:0;margin-top:6px;background:var(--a);color:var(--bg);border:0}
+#adm{box-shadow:none}
+input,select,textarea{border-radius:12px;padding:12px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--a)}
+progress{height:10px;accent-color:var(--a)}
+h1{font-weight:800;letter-spacing:-.02em}
+.card{box-shadow:0 6px 20px #0002}
+.row button{flex:1}
+</style></head><body><main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+// COLLEZ ICI la configuration de votre projet Firebase
+const firebaseConfig={apiKey:"A_REMPLACER",authDomain:"assistant-hk.firebaseapp.com",databaseURL:"https://assistant-hk-default-rtdb.europe-west1.firebasedatabase.app",projectId:"assistant-hk",appId:"A_REMPLACER"};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.database();
+const mail=t=>t+'@hacken-memoire.app';
+let timer=null;
+const push=()=>{clearTimeout(timer);timer=null;const u=auth.currentUser;if(u&&acc)db.ref('users/'+u.uid).set({data:JSON.stringify(acc),at:acc.at||0}).catch(()=>{})};
+const $=s=>document.querySelector(s),esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const U={"Haut-Katanga":["Université de Lubumbashi (UNILU)","Université Protestante de Lubumbashi (UPL)","ISC Lubumbashi","ISP Lubumbashi"],"Kinshasa":["Université de Kinshasa (UNIKIN)","Université Pédagogique Nationale (UPN)"],"Nord-Kivu":["Université de Goma"],"Sud-Kivu":["Université Officielle de Bukavu","Université Catholique de Bukavu"],"Tshopo":["Université de Kisangani"],"Lualaba":["Université de Kolwezi"],"Haut-Lomami":["Université de Kamina"],"Tanganyika":["Université de Kalemie"],"Kasaï-Oriental":["Université Officielle de Mbujimayi"],"Kasaï-Central":["Université de Kananga"],"Kongo-Central":["Université Kongo"],"Kwilu":["Université de Kikwit"]};
+"Bas-Uele,Équateur,Haut-Uele,Ituri,Kasaï,Kwango,Lomami,Mai-Ndombe,Maniema,Mongala,Nord-Ubangi,Sankuru,Sud-Ubangi,Tshuapa".split(',').forEach(p=>U[p]=[]);
+// [étape, champs] ; "*" = long texte
+const S=[["Identité",["Nom complet","Faculté","Département","Année académique","Directeur","Encadreur","Sujet du mémoire","Filière","Option","Promotion","Matricule (facultatif)","Adresse électronique","Grade du directeur","Codirecteur","Date limite de dépôt","Date prévue de soutenance","Domaine scientifique","*Observations du directeur"]],
+["Pages préliminaires",["*Épigraphe","*Dédicace","*Remerciements","*Avant-propos","*Liste des tableaux","*Liste des figures","*Abréviations et acronymes","*Résumé","Mots-clés"]],
+["Introduction générale",["*Contexte et pertinence de l’étude","*Phénomène observé","*État de la question","*Problématique","*Hypothèses de recherche","*Objectifs de recherche","*Démarche méthodologique","*Choix et intérêt du sujet","*Délimitation de l’étude","*Structure du mémoire"]],
+["Chapitre 1. Revue de littérature et cadres",["*Introduction du chapitre","*Démarche de la revue de littérature","*Revue empirique","*Positionnement et originalité","*Cadre conceptuel","*Cadre théorique","*Hypothèses développées","*Modèle théorique","*Conclusion du chapitre"]],
+["Chapitre 2. Cadre méthodologique",["*Introduction du chapitre","*Terrain d’étude","*Mode de raisonnement","*Design de la recherche","*Population et échantillonnage","*Collecte des données","*Opérationnalisation des variables","*Spécification du modèle","*Traitement et analyse","*Validité et fiabilité","*Considérations éthiques","*Difficultés et limites","*Conclusion du chapitre"]],
+["Chapitre 3. Résultats et discussion",["*Introduction du chapitre","*Analyse descriptive","*Résultats par question de recherche","*Qualité et robustesse des résultats","*Vérification des hypothèses","*Discussion des résultats","*Contributions","*Recommandations","*Limites et perspectives","*Conclusion du chapitre"]],
+["Fin du mémoire",["*Conclusion générale","*Bibliographie","*Annexes"]]];
+const H={"Résumé":"Environ 250 mots","Mots-clés":"Six mots-clés","Contexte et pertinence de l’étude":"Introduction : 4 à 5 pages au total","Introduction du chapitre":"Rappelez le but du chapitre","Conclusion générale":"2 à 3 pages, sans données nouvelles","Bibliographie":"Normes APA, ordre alphabétique","Spécification du modèle":"Laissez vide si non applicable"};
+const L={'Faculté':['Sciences Économiques et de Gestion','Droit','Sciences Sociales, Politiques et Administratives','Lettres et Sciences Humaines','Psychologie et Sciences de l’Éducation','Polytechnique','Médecine'],'Département':['Sciences de Gestion','Sciences Économiques','Gestion des Ressources Humaines','Gestion Financière','Marketing'],'Année académique':['2025-2026','2026-2027']};
+// [1 = un seul choix, phrases]
+const C={
+'Épigraphe':null,
+'Dédicace':[1,['À mes parents, pour leur amour et leurs sacrifices, je dédie ce travail.','À ma famille, qui m’a soutenu tout au long de mes études, je dédie ce mémoire.']],
+'Remerciements':[0,['Nous remercions notre directeur pour son orientation.','Nous remercions notre encadreur pour sa disponibilité et ses conseils.','Notre gratitude va aux autorités académiques et aux enseignants de notre faculté.','Nous remercions notre famille pour son soutien moral et matériel.','Nous remercions nos camarades de promotion pour les échanges et l’entraide.']],
+'Choix et intérêt du sujet':[0,['Sur le plan personnel, ce sujet répond à notre intérêt pour le domaine étudié.','Sur le plan scientifique, cette étude entend contribuer aux connaissances sur la question.','Sur le plan pratique, ses résultats peuvent aider les organisations concernées à décider.']],
+'Démarche méthodologique':[0,['Nous adoptons une approche quantitative.','Nous adoptons une approche qualitative.','Nous recourons à la recherche documentaire.','Les données sont recueillies par questionnaire.','Les données sont recueillies par entretien.']],
+'Structure du mémoire':[1,['Outre l’introduction et la conclusion générales, ce mémoire comprend trois chapitres : le premier porte sur la revue de littérature et les cadres conceptuel et théorique, le deuxième sur la méthodologie, le troisième sur les résultats et leur discussion.']],
+'Démarche de la revue de littérature':[0,['Les sources ont été recherchées sur Google Scholar.','Des ouvrages et travaux ont été consultés en bibliothèque.','Les publications ont été retenues selon leur lien avec les questions de recherche.','Elles ont été analysées par thème à l’aide de fiches de lecture.']],
+'Cadre théorique':[0,['La théorie du capital humain (Becker) considère la formation comme un investissement qui accroît la productivité.','La théorie des besoins (Maslow) classe les besoins qui orientent la motivation.','La théorie des deux facteurs (Herzberg) distingue les facteurs d’hygiène des facteurs de motivation.','La théorie de l’agence (Jensen et Meckling) étudie les conflits d’intérêts entre mandant et mandataire.','La théorie fondée sur les ressources (Barney) explique l’avantage concurrentiel par les ressources de l’entreprise.','La théorie des parties prenantes (Freeman) étend la responsabilité de l’entreprise à tous les acteurs concernés.']],
+'Mode de raisonnement':[1,['Nous suivons une démarche hypothético-déductive : les hypothèses issues de la théorie sont confrontées aux données.','Nous suivons une démarche inductive : les explications sont construites à partir des observations.','Nous suivons une démarche abductive, faite d’allers-retours entre la théorie et le terrain.']],
+'Design de la recherche':[0,['La recherche est exploratoire.','La recherche est descriptive.','La recherche est explicative.','L’approche est quantitative.','L’approche est qualitative.','L’approche est mixte.','La stratégie est l’enquête par sondage.','La stratégie est l’étude de cas.','L’étude est transversale.','L’étude est longitudinale.']],
+'Population et échantillonnage':[1,['L’échantillonnage est aléatoire simple.','L’échantillonnage est stratifié.','L’échantillonnage est par convenance.','L’échantillonnage est par choix raisonné.','L’échantillonnage est par boule de neige.']],
+'Collecte des données':[0,['Les données primaires proviennent d’un questionnaire.','Les données primaires proviennent d’entretiens individuels.','Nous avons recouru à l’observation directe.','Nous avons recouru à l’analyse documentaire.']],
+'Traitement et analyse':[0,['Les données ont été traitées avec Excel.','Les données ont été traitées avec SPSS.','Les données ont été traitées avec Stata.','Une analyse descriptive a été réalisée.','Une analyse de régression a été réalisée.','Une analyse thématique a été réalisée.']],
+'Validité et fiabilité':[0,['L’instrument de collecte a été prétesté.','La cohérence interne a été vérifiée par l’alpha de Cronbach.','Les sources ont été triangulées.']],
+'Considérations éthiques':[0,['Le consentement libre et éclairé des participants a été obtenu.','La confidentialité des réponses a été respectée.','Les participants ont été anonymisés.','Une autorisation de collecte a été obtenue.']],
+'Difficultés et limites':[0,['L’accès à certaines données a été difficile.','La taille de l’échantillon limite la généralisation des résultats.','Certaines personnes contactées n’ont pas répondu.','Les réponses déclarées peuvent comporter des biais.']],
+'Introduction du chapitre':[1,['Ce chapitre présente son objet et les points qui le structurent.','L’objet de ce chapitre est d’apporter les éléments nécessaires à la compréhension de notre étude.']],
+'Conclusion du chapitre':[1,['Ce chapitre a présenté les éléments annoncés, qui préparent la suite du travail.','Au terme de ce chapitre, les bases de la partie suivante sont posées.']]};
+const field0=(k,n,long)=>{const v=String(acc.d[k]||''),c=C[n],t=`<b>${n}</b><small>${H[n]||''}</small>`;
+if(c){const rest=v.split('\n').filter(l=>!c[1].includes(l)).join('\n');return `<div data-g="${k}" style="margin-top:16px">${t}<small>${c[0]?'Choisissez une réponse.':'Cochez seulement ce qui est vrai pour vous.'}</small>${c[1].map(o=>`<label style="font-weight:400"><input type="${c[0]?'radio':'checkbox'}" name="${k}" value="${esc(o)}" style="width:auto" ${v.split('\n').includes(o)?'checked':''}> ${o}</label>`).join('')}<input placeholder="Autre précision (facultatif)" value="${esc(rest)}"></div>`}
+return `<label>${t}${long?`<textarea data-k="${k}">${esc(v)}</textarea>`:`<input data-k="${k}" ${L[n]?`list="l${n}" placeholder="Choisir ou écrire"`:''} value="${esc(v)}">${L[n]?`<datalist id="l${n}">${L[n].map(o=>`<option value="${o}">`).join('')}</datalist>`:''}`}</label>`};
+const G={};`Nom complet~Votre nom, postnom et prénom~Carte d’étudiant
+Faculté~Votre faculté~Carte d’étudiant ou apparitorat
+Département~Votre département ou section~Apparitorat
+Année académique~L’année du dépôt~Calendrier de la faculté
+Directeur~Nom complet du directeur~Liste des directeurs, secrétariat
+Encadreur~Nom de l’encadreur~Secrétariat du département
+Sujet du mémoire~Le titre validé, avec le lieu et la période~Fiche de dépôt du sujet
+Filière~Votre filière~Apparitorat
+Option~Votre option~Apparitorat
+Promotion~Exemple : Licence 3~Carte d’étudiant
+Matricule (facultatif)~Votre numéro d’étudiant~Carte d’étudiant
+Adresse électronique~Votre e-mail~Votre téléphone
+Grade du directeur~Professeur, chef de travaux, etc.~Secrétariat
+Codirecteur~Son nom, s’il y en a un~Directeur
+Date limite de dépôt~La date fixée~Valves de la faculté
+Date prévue de soutenance~La date annoncée~Valves ou secrétariat
+Domaine scientifique~Exemple : gestion des ressources humaines~Intitulé de votre option
+Observations du directeur~Les corrections demandées~Vos réunions avec le directeur
+Épigraphe~Une courte citation avec son auteur~Un livre que vous avez lu
+Dédicace~Les personnes à qui vous dédiez le travail~Votre choix personnel
+Remerciements~Les personnes qui vous ont aidé~Directeur, famille, entreprise, camarades
+Avant-propos~Les circonstances de votre travail~Votre propre expérience
+Liste des tableaux~Titre de chaque tableau et sa page~Votre fichier Word final
+Liste des figures~Titre de chaque figure et sa page~Votre fichier Word final
+Abréviations et acronymes~Chaque sigle et son sens~Relecture du texte, sites officiels
+Résumé~Problème, méthode, résultats, conclusion~À écrire après tous les chapitres
+Mots-clés~Les notions principales~Votre sujet et vos concepts
+Contexte et pertinence de l’étude~La situation générale puis locale, et son importance~Rapports officiels, Institut National de la Statistique, Google Scholar
+Phénomène observé~Les faits chiffrés et la question de départ~Entreprise étudiée, stage, rapports
+État de la question~Ce que d’autres ont écrit et ce qui manque~Bibliothèque universitaire, Google Scholar
+Problématique~Le paradoxe, la question principale et les questions spécifiques~Lectures et observations, avec le directeur
+Hypothèses de recherche~Une réponse provisoire à chaque question~Théories et études antérieures
+Objectifs de recherche~Un verbe d’action par objectif~Vos questions de recherche
+Démarche méthodologique~Approche et techniques utilisées~Chapitre 2, directeur
+Choix et intérêt du sujet~Pourquoi ce sujet et à qui il est utile~Votre réflexion
+Délimitation de l’étude~Le lieu et la période~Votre sujet
+Structure du mémoire~L’annonce des chapitres~Votre plan
+Introduction du chapitre~Ce que le chapitre va présenter~Votre plan
+Démarche de la revue de littérature~Comment vous avez cherché et trié les sources~Vos fiches de lecture
+Revue empirique~Les études, leurs méthodes et résultats~Google Scholar, mémoires de la bibliothèque
+Positionnement et originalité~Ce que votre étude ajoute~Comparaison de vos fiches
+Cadre conceptuel~Les définitions des concepts, avec auteurs~Ouvrages et dictionnaires spécialisés
+Cadre théorique~Les théories qui expliquent le phénomène~Manuels du domaine, textes des auteurs
+Hypothèses développées~La justification de chaque hypothèse~Théories et résultats antérieurs
+Modèle théorique~Les variables et leurs liens~Vos hypothèses
+Conclusion du chapitre~Le bilan et l’annonce de la suite~Votre chapitre
+Terrain d’étude~Présentation de l’entreprise ou du milieu~Direction, rapports annuels, site officiel
+Mode de raisonnement~Le mode suivi et pourquoi~Livre de méthodologie, directeur
+Design de la recherche~Nature, approche et stratégie~Vos questions, livre de méthodologie
+Population et échantillonnage~Qui est étudié, combien, comment choisis~Services du personnel, registres
+Collecte des données~Outils, dates et déroulement~Votre terrain
+Opérationnalisation des variables~Indicateurs et mesure de chaque variable~Études antérieures
+Spécification du modèle~La formule, seulement si nécessaire~Études similaires, directeur
+Traitement et analyse~Logiciel et méthodes d’analyse~Ce que vous avez réellement utilisé
+Validité et fiabilité~Les vérifications faites~Prétest et résultats du logiciel
+Considérations éthiques~Accords et confidentialité~Autorisation de collecte
+Difficultés et limites~Les obstacles rencontrés~Votre carnet de terrain
+Analyse descriptive~Effectifs, pourcentages, profils~Vos questionnaires ou entretiens
+Résultats par question de recherche~La réponse des données à chaque question~Vos analyses
+Qualité et robustesse des résultats~Les tests ou recoupements~Logiciel d’analyse
+Vérification des hypothèses~Acceptée, partielle ou rejetée, avec preuve~Vos résultats
+Discussion des résultats~Comparer avec les auteurs et expliquer~Chapitre 1
+Contributions~Les apports de votre travail~Vos résultats
+Recommandations~Actions, responsables et délais~Résultats, avis des acteurs
+Limites et perspectives~Ce qui reste à étudier~Votre bilan
+Conclusion générale~Rappel du problème, des réponses et des apports~Introduction et chapitre 3
+Bibliographie~Toutes les sources citées, format APA~Couverture des livres, DOI des articles
+Annexes~Questionnaire, guide, autorisations~Vos documents de terrain`.split('\n').forEach(l=>{const[n,q,o]=l.split('~');G[n]=[q,o]});
+const field=(k,n,long)=>field0(k,n,long)+(G[n]?`<button type="button" class="q" aria-label="Aide">?</button><small hidden style="border-left:3px solid var(--a);padding-left:8px;margin-top:4px"><b>À mettre :</b> ${G[n][0]}<br><b>Où trouver :</b> ${G[n][1]}</small>`:'');
+const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+let key,acc,step=0,dl=null;
+const save=()=>{acc.at=Date.now();clearTimeout(timer);timer=setTimeout(push,1500);try{localStorage.setItem(key,JSON.stringify(acc));return true}catch(e){return false}};
+async function hash(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const PUB={"key_ops": ["verify"], "ext": true, "kty": "EC", "x": "neuL_D9tdxQ9LeSW9DmqUTngp4wGWpIjKq1y60ydtGw", "y": "EPjHm9o1Wf5yETUEKCtdk424YKwmOIhonJjguchPnTA", "crv": "P-256"},EC={name:'ECDSA',namedCurve:'P-256'},ALG={name:'ECDSA',hash:'SHA-256'},WA='243971160692';
+const enc=x=>new TextEncoder().encode('memoire-ok:'+x),wa=(n,t)=>`https://wa.me/${n}?text=${encodeURIComponent(t)}`;
+const link=(h,t)=>`<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`;
+const name=()=>acc.d['IdentitéNom complet']||'';
+async function approved(code){try{const k=await crypto.subtle.importKey('jwk',PUB,EC,false,['verify']);return await crypto.subtle.verify(ALG,k,Uint8Array.from(atob(code.trim()),c=>c.charCodeAt(0)),enc(key.slice(8)))}catch(e){return false}}
+const help=()=>link(wa(WA,`Bonjour l’équipe Hacken, je suis ${name()||'un étudiant'} (numéro ${key.slice(8)}). J’ai besoin d’assistance.`),'Contactez l’équipe (WhatsApp)');
+function warn(){const o=document.createElement('div');o.className='pop';o.innerHTML='<div><h1>⚠️ À savoir</h1><p>Le logiciel met en page votre mémoire et ajoute quelques phrases. Il <b>ne rédige pas</b> et ne corrige pas vos textes.</p><p>Écrivez avec soin et relisez tout. La génération du fichier Word demande l’approbation de l’équipe.</p><button>J’ai lu et j’ai compris</button></div>';document.body.append(o);o.querySelector('button').onclick=()=>o.remove()}
+function home(){const d=acc.d,v=pct(d),all=S.flatMap(s=>s[1].map(x=>String(d[s[0]+x.replace('*','')]||'').trim())),w=all.join(' ').split(/\s+/).filter(Boolean).length;
+$('#app').innerHTML=`<h1>Mon profil</h1><div class="card"><h2>${esc(name()||'Nom à compléter')}</h2><div id="ring"><span id="num">0 %</span></div><p>Cases remplies : <b>${all.filter(Boolean).length}/${all.length}</b><br>Mots écrits : <b>${w}</b><br>Pages estimées : <b>${Math.ceil(w/300)}</b></p></div><button id="fill">📝 Remplir le formulaire</button><button id="pr">📂 Mes projets</button>${help()}<button id="out">Se déconnecter</button>`;
+let n=0;const t=setInterval(()=>{const r=$('#ring');if(!r)return clearInterval(t);r.style.background=`conic-gradient(var(--a) ${n}%,var(--b) 0)`;$('#num').textContent=n+' %';if(n++>=v)clearInterval(t)},20);
+$('#fill').onclick=()=>{step=0;form()};$('#pr').onclick=dash;$('#out').onclick=login}
+async function generate(){try{const ref=db.ref('demandes/'+auth.currentUser.uid),r=await ref.get();if(!r.exists())await ref.set({tel:key.slice(8),nom:name(),code:''});else if(r.val().code){acc.ok=r.val().code;save()}}catch(e){}
+if(acc.ok&&await approved(acc.ok))return word().then(b=>file('memoire.docx',b)).catch(()=>$('#msg').textContent='Génération impossible : vérifiez la connexion.');
+$('#msg').innerHTML=`<div class="card"><b>En attente d’approbation</b><p>Contactez l’équipe, puis collez le code reçu.</p>${link(wa(WA,`Bonjour l’équipe Hacken, je suis ${name()||'un étudiant'}. Je demande l’approbation pour générer mon mémoire. Numéro : ${key.slice(8)}`),'Contactez l’équipe (WhatsApp)')}<textarea id="code" placeholder="Code d’approbation" spellcheck="false"></textarea><button id="val">Valider le code</button><p id="er"></p></div>`;
+$('#msg').scrollIntoView({block:'center'});$('#val').onclick=async()=>{const c=$('#code').value.trim();if(!await approved(c))return $('#er').textContent='Code incorrect pour ce numéro.';acc.ok=c;save();$('#msg').textContent='Approuvé. Touchez « Générer le mémoire ».'}}
+function admin(){let k='';try{k=localStorage.getItem('adm_key')||''}catch(e){}
+$('#app').innerHTML=`<h1>Espace admin</h1><label>Votre numéro<input id="n" type="tel"></label><label>Votre code<input id="p" type="password"></label><label>Clé secrète<textarea id="k" spellcheck="false">${esc(k)}</textarea></label><button id="see">Voir les demandes</button><div id="r"></div><button id="back">Retour</button>`;
+$('#back').onclick=login;
+const list=async()=>{const r=$('#r');try{await auth.signInWithEmailAndPassword(mail($('#n').value.replace(/\D/g,'')),$('#p').value);const raw=$('#k').value.trim(),pk=await crypto.subtle.importKey('jwk',JSON.parse(raw),EC,false,['sign']);try{localStorage.setItem('adm_key',raw)}catch(e){}
+const q=await db.ref('demandes').orderByChild('code').equalTo('').get();r.innerHTML=!q.exists()?'<p>Aucune demande en attente.</p>':'';q.forEach(doc=>{const x=doc.val(),b=document.createElement('button');b.textContent=`Approuver ${x.nom||'Sans nom'} (${x.tel})`;b.onclick=async()=>{const sig=await crypto.subtle.sign(ALG,pk,enc(x.tel));try{await doc.ref.update({code:btoa(String.fromCharCode(...new Uint8Array(sig)))});b.textContent='Approuvé : '+x.tel;b.disabled=true}catch(e){b.textContent='Échec, réessayez'}};r.append(b)})}catch(e){r.textContent='Accès refusé : vérifiez numéro, code, clé et droits admin.'}};
+$('#see').onclick=list}
+document.addEventListener('click',e=>{if(e.target.className=='q'){const n=e.target.nextElementSibling;n.hidden=!n.hidden}});
+document.body.spellcheck=true;
+function login(){if(timer)push();if(auth.currentUser)auth.signOut();acc=null;$('#app').innerHTML=`<h1>Assistant Mémoire RDC</h1><p>Votre travail est synchronisé en ligne.</p><label>Numéro de téléphone<input id="tel" type="tel" placeholder="+243…"></label><label>Mot de passe (6 caractères au moins)<input id="pin" type="password"></label><button id="in">Se connecter</button><button id="up">Créer un compte</button><p id="msg" role="alert"></p><button id="adm" aria-label="Espace admin" style="width:44px;height:44px;margin:40px 0 0 auto;display:block;border:0;background:none;opacity:.2">•</button>`;
+$('#adm').onclick=admin;
+const go=async neu=>{const t=$('#tel').value.replace(/\D/g,''),p=$('#pin').value,m=x=>$('#msg').textContent=x;if(t.length<9||p.length<6)return m('Entrez un numéro valide et un mot de passe d’au moins 6 caractères.');m('Connexion…');
+try{const c=await(neu?auth.createUserWithEmailAndPassword(mail(t),p):auth.signInWithEmailAndPassword(mail(t),p));key='memoire_'+t;const local=get(key);let remote=null;try{const r=await db.ref('users/'+c.user.uid).get();if(r.exists())remote=JSON.parse(r.val().data)}catch(e){if(!local)throw e}
+acc=remote&&(!local||(remote.at||0)>=(local.at||0))?remote:local||{d:{}};save();step=0;home();warn()}catch(e){m(e.code=='auth/email-already-in-use'?'Ce numéro a déjà un compte.':e.code=='auth/network-request-failed'?'Pas de connexion Internet.':'Connexion impossible : vérifiez le numéro, le code et la configuration.')}};
+$('#in').onclick=()=>go(false);$('#up').onclick=()=>go(true)}
+const pct=d=>{const a=S.flatMap(s=>s[1].map(x=>s[0]+x.replace('*','')));return Math.round(100*a.filter(k=>String(d[k]||'').trim()).length/a.length)};
+const chart=s=>{const n=Object.values(s.c).reduce((a,b)=>a+b,0);return `<p><b>${esc(s.q)}</b></p>`+Object.entries(s.c).map(([x,v])=>`<small>${esc(x)} : ${v} (${Math.round(100*v/n)} %)</small><div style="height:14px;background:var(--a);width:${100*v/n}%"></div>`).join('')};
+function dash(){acc.all=acc.all||[acc.d];acc.cur=acc.cur||0;acc.all[acc.cur]=acc.d;save();
+$('#app').innerHTML=`<h1>Mes projets</h1><p>${acc.all.length} projet(s), ${acc.all.filter(d=>pct(d)==100).length} terminé(s)</p>`+acc.all.map((d,i)=>`<div style="border:1px solid var(--b);border-radius:8px;padding:12px;margin-top:12px"><b>${esc(d['IdentitéSujet du mémoire']||'Projet sans titre')}</b><small>${pct(d)} % rempli</small><progress max="100" value="${pct(d)}"></progress><button data-o="${i}">Ouvrir</button><div class="row"><button data-c="${i}">Dupliquer</button><button data-x="${i}">Supprimer</button></div></div>`).join('')+'<button id="new">Nouveau projet</button>';
+const open=i=>{acc.cur=i;acc.d=acc.all[i];step=0;save();form()};
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>open(+b.dataset.o));
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{acc.all.push(JSON.parse(JSON.stringify(acc.all[+b.dataset.c])));dash()});
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Toucher encore pour supprimer';return}const i=+b.dataset.x;acc.all.splice(i,1);if(!acc.all.length)acc.all.push({});if(i<acc.cur)acc.cur--;acc.cur=Math.min(acc.cur,acc.all.length-1);acc.d=acc.all[acc.cur];dash()});
+$('#new').onclick=()=>{acc.all.push({});open(acc.all.length-1)}}
+function form(){const d=acc.d,[name,f]=S[step],all=S.flatMap(s=>s[1].map(x=>s[0]+x)),done=all.filter(k=>(d[k]||'').trim()).length;
+const prov=d.prov||'Haut-Katanga';
+let h=`<h1>${name}</h1><progress max="${all.length}" value="${done}"></progress><small id="st">${done} cases remplies sur ${all.length} (${Math.round(100*done/all.length)} %)</small><select id="nav">${S.map((s,i)=>`<option value="${i}" ${i==step?'selected':''}>${s[0]}</option>`).join('')}</select>`;
+if(!step)h+=`<label>Province<select id="prov">${Object.keys(U).map(p=>`<option ${p==prov?'selected':''}>${p}</option>`).join('')}</select></label><label>Université<input id="univ" list="ul" value="${esc(d.univ)}" placeholder="Choisir ou écrire"><small>Votre université et sa province : voir votre carte d’étudiant.</small><datalist id="ul">${U[prov].map(u=>`<option value="${u}">`).join('')}</datalist></label>`;
+f.forEach(x=>{const n=x.replace('*','');h+=field(name+n,n,x[0]=='*')});
+const inp=(id,p)=>`<input id="${id}" placeholder="${p}" style="margin-top:8px">`;
+if(step==6)h+=`<label>Ajouter une référence (style APA)</label>${inp('ba','Auteur : Nom, P.')}${inp('by','Année')}${inp('bt','Titre')}${inp('be','Éditeur, revue ou lien')}<button id="badd">Ajouter à la bibliographie</button>`;
+if(step==5)h+=`<label>Calculer les résultats d’une question</label>${inp('sq','La question posée')}<textarea id="sa" placeholder="Une réponse par ligne"></textarea><button id="sadd">Calculer et ajouter à l’analyse</button><label>Ou importer des réponses (CSV, première colonne)<input id="imp" type="file" accept=".csv,.txt"></label>${(d._s||[]).map(chart).join('')}<button id="xls">Exporter les résultats pour Excel (CSV)</button>`;
+h+=`<button id="home">Mon profil</button>${help()}<button id="dash">Mes projets (tableau de bord)</button><button id="ver">Enregistrer une version</button>${(d._v||[]).map((v,i)=>`<button data-r="${i}">Restaurer la version du ${esc(v.t)}</button>`).join('')}`;
+h+=`<button id="chk">Vérifier les oublis</button><div id="miss"></div>`;
+h+=`<div class="row"><button id="prev">← Précédent</button><button id="next">Suivant →</button></div><button id="gen">📄 Générer le mémoire (Word)</button><button id="res">📖 Lire le résumé de mon mémoire</button><div id="sum"></div><button id="bk">Sauvegarder une copie</button><label>Restaurer une ancienne sauvegarde (facultatif, inutile pour générer)<input id="rs" type="file" accept=".json"></label><button id="out">Se déconnecter</button><div id="msg" role="status"></div>`;
+$('#app').innerHTML=h;
+const put=(k,v)=>{d[k]=v;$('#st').textContent=save()?'Enregistré':'Échec de l’enregistrement : sauvegardez une copie'};
+document.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>put(e.dataset.k,e.value));
+document.querySelectorAll('[data-g]').forEach(g=>g.oninput=()=>put(g.dataset.g,[...[...g.querySelectorAll('input:checked')].map(i=>i.value),g.lastElementChild.value].filter(Boolean).join('\n')));
+const val=i=>$('#'+i).value.trim(),say=t=>$('#miss').textContent=t;
+if(step==6)$('#badd').onclick=()=>{const a=val('ba'),y=val('by'),t=val('bt'),e=val('be');if(!a||!y||!t)return say('Auteur, année et titre sont nécessaires.');const k=S[6][0]+'Bibliographie',l=String(d[k]||'').split('\n').filter(Boolean);l.push(`${a} (${y}). ${t}.${e?' '+e+'.':''}`);put(k,l.sort((x,z)=>x.localeCompare(z,'fr')).join('\n'));form()};
+if(step==5)$('#sadd').onclick=()=>{const q=val('sq'),r=val('sa').split('\n').map(x=>x.trim().toLowerCase()).filter(Boolean);if(!q||!r.length)return say('Saisissez la question et les réponses.');const c={};r.forEach(x=>c[x]=(c[x]||0)+1);const k=S[5][0]+'Analyse descriptive',txt=`Question : ${q} (${r.length} réponses)\n`+Object.entries(c).map(([x,n])=>`${x} : ${n}, soit ${(100*n/r.length).toFixed(1).replace('.',',')} %`).join('\n');(d._s=d._s||[]).push({q,c});put(k,[d[k],txt].filter(Boolean).join('\n'));form()};
+$('#dash').onclick=dash;$('#home').onclick=home;
+$('#ver').onclick=()=>{const{_v,...rest}=d;put('_v',[{t:new Date().toLocaleString('fr-FR'),s:JSON.stringify(rest)},...(_v||[])].slice(0,5));form()};
+document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Toucher encore : le texte actuel sera remplacé';return}acc.d={...JSON.parse(d._v[+b.dataset.r].s),_v:d._v};save();form()});
+if(step==5){$('#imp').onchange=async e=>{const t=await e.target.files[0].text();$('#sa').value=t.split(/\r?\n/).map(l=>l.split(/[;,\t]/)[0].replace(/"/g,'')).join('\n')};
+$('#xls').onclick=()=>{const safe=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';file('resultats.csv','\ufeff'+['Question;Réponse;Effectif'].concat((d._s||[]).flatMap(s=>Object.entries(s.c).map(([x,v])=>[safe(s.q),safe(x),v].join(';')))).join('\r\n'))}}
+$('#chk').onclick=()=>{const m=[[0,'Nom complet'],[0,'Sujet du mémoire'],[0,'Directeur'],[2,'Problématique'],[2,'Hypothèses de recherche'],[2,'Objectifs de recherche'],[5,'Résultats par question de recherche'],[6,'Conclusion générale'],[6,'Bibliographie']].filter(([s,n])=>!String(d[S[s][0]+n]||'').trim()).map(x=>x[1]);say(m.length?'À compléter : '+m.join(', ')+'.':'Les parties essentielles sont remplies.')};
+const to=i=>{step=Math.max(0,Math.min(S.length-1,i));form();scrollTo(0,0)};
+$('#nav').onchange=e=>to(+e.target.value);$('#prev').onclick=()=>to(step-1);$('#next').onclick=()=>to(step+1);
+if(!step){$('#prov').onchange=e=>{put('prov',e.target.value);d.univ='';save();form()};$('#univ').oninput=e=>put('univ',e.target.value)}
+$('#gen').onclick=generate;$('#res').onclick=()=>{$('#sum').innerHTML=resume()};$('#bk').onclick=()=>file('copie-memoire.json',JSON.stringify(d));
+$('#rs').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!o||typeof o!='object')throw 0;acc.d=o;save();form()}catch(x){$('#msg').textContent='Fichier illisible.'}};
+$('#out').onclick=login}
+async function file(filename,data){const m=$('#msg');try{if(dl)await dl.save({filename,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click()}m.textContent='Fichier prêt : regardez dans vos téléchargements.';m.scrollIntoView({block:'center'})}catch(e){m.textContent='Téléchargement annulé ou impossible.'}}
+const pick=a=>a[Math.random()*a.length|0];
+const annonce=f=>pick(['Ce chapitre aborde successivement les points suivants','Les développements de ce chapitre portent sur les éléments ci-après','Pour traiter cette partie, nous examinons tour à tour','La démarche suivie dans ce chapitre s’articule autour des points suivants'])+' : '+f.map(n=>n.toLowerCase()).join(' ; ')+'.';
+const fin=c=>pick([`Ainsi s’achève le chapitre ${c}, dont les éléments présentés servent de base à la suite du travail.`,`Au terme du chapitre ${c}, les principaux points annoncés ont été exposés.`,`Les éléments réunis dans le chapitre ${c} permettent de poursuivre la réflexion.`,`Le chapitre ${c} se referme sur ces développements, qui préparent la partie suivante.`]);
+function resume(){const out=[];[[0,'Sujet du mémoire',['Ce mémoire porte sur','Le sujet traité est','Notre étude s’intéresse à']],[2,'Problématique',['Le problème posé est le suivant','La préoccupation centrale est la suivante']],[2,'Hypothèses de recherche',['Les hypothèses avancées sont les suivantes','Nous partons des suppositions ci-après']],[2,'Objectifs de recherche',['L’étude poursuit les objectifs suivants','Les buts visés sont les suivants']],[2,'Démarche méthodologique',['Sur le plan de la méthode','Pour mener ce travail']],[5,'Résultats par question de recherche',['Les résultats montrent ceci','Voici ce que l’étude a trouvé']],[5,'Recommandations',['Il est recommandé ce qui suit','Les propositions formulées sont les suivantes']],[6,'Conclusion générale',['En conclusion','Pour terminer']]].forEach(([s,n,l])=>{const v=String(acc.d[S[s][0]+n]||'').trim();if(v)out.push(`<p><b>${pick(l)} :</b> ${esc((v.match(/[^.!?]+[.!?]*/g)||[v]).slice(0,2).join('').trim())}</p>`)});return out.join('')||'<p>Remplissez d’abord le sujet et la problématique.</p>'}
+function word(){const d=acc.d,g=(s,n)=>String(d[S[s][0]+n]||''),x=s=>esc(s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,''));
+const P=(t,st,al,ind)=>`<w:p><w:pPr>${st?`<w:pStyle w:val="${st}"/>`:''}${ind?'<w:ind w:left="400"/>':''}<w:jc w:val="${al||'both'}"/></w:pPr><w:r><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`,br='<w:p><w:r><w:br w:type="page"/></w:r></w:p>',txt=v=>v.split(/\n+/).map(p=>P(p)).join('');
+const cover=['RÉPUBLIQUE DÉMOCRATIQUE DU CONGO','ENSEIGNEMENT SUPÉRIEUR ET UNIVERSITAIRE',d.univ||'',g(0,'Faculté'),g(0,'Département'),'',g(0,'Sujet du mémoire'),'','Mémoire présenté par '+g(0,'Nom complet'),'Directeur : '+g(0,'Directeur'),'Encadreur : '+g(0,'Encadreur'),'','Année académique '+g(0,'Année académique')].map((t,i)=>P(t,i==6?'Heading1':'','center')).join('');
+let toc='',body='',ch=0;
+S.slice(1).forEach((s,j)=>{const i=j+1,f=s[1].map(v=>v.replace('*','')).filter(n=>g(i,n).trim());if(!f.length)return;
+if(i==1||i==6){f.forEach(n=>{toc+=P(n,'','left');body+=br+P(n,'Heading1','center')+txt(g(i,n))});return}
+const chap=i>2,title=chap?s[0].replace(/\d/,++ch):s[0];toc+=P(title,'','left');body+=br+P(title,'Heading1','center');if(chap)body+=P(annonce(f));
+f.forEach((n,k)=>{const t=(chap?ch+'.'+(k+1)+'. ':(k+1)+'. ')+n;toc+=P(t,'','left',1);body+=P(t,'Heading2','left')+txt(g(i,n))});if(chap)body+=P(fin(ch))});
+const ns='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',h='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',pk='http://schemas.openxmlformats.org/package/2006/',od='http://schemas.openxmlformats.org/officeDocument/2006/relationships/',ct='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+const sty=(id,n,sz,l)=>`<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${n}"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="160"/><w:outlineLvl w:val="${l}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${sz}"/></w:rPr></w:style>`;
+const z=new JSZip();
+z.file('[Content_Types].xml',`${h}<Types xmlns="${pk}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${ct}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${ct}styles+xml"/></Types>`);
+z.file('_rels/.rels',`${h}<Relationships xmlns="${pk}relationships"><Relationship Id="r1" Type="${od}officeDocument" Target="word/document.xml"/></Relationships>`);
+z.file('word/_rels/document.xml.rels',`${h}<Relationships xmlns="${pk}relationships"><Relationship Id="r1" Type="${od}styles" Target="styles.xml"/></Relationships>`);
+z.file('word/styles.xml',`${h}<w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${sty('Heading1','heading 1',32,0)}${sty('Heading2','heading 2',26,1)}</w:styles>`);
+z.file('word/document.xml',`${h}<w:document ${ns}><w:body>${cover}${br}${cover}${br}${P('Table des matières','Heading1','center')}${toc}${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+return z.generateAsync({type:'blob'})}
+login();
+if(window.claude&&claude.use)claude.use('downloads').then(x=>dl=x);
+</script></body></html>
