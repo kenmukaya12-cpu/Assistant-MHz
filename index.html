@@ -253,6 +253,12 @@ details.panel > .panel-body{padding:0 16px 16px;border-top:1px solid var(--line)
 .feature-row{display:flex;gap:11px;align-items:flex-start;padding:8px 0}
 .feature-dot{width:28px;height:28px;flex:0 0 28px;border-radius:8px;display:grid;place-items:center;background:var(--surface);color:var(--gold);font:700 13px/1 var(--font-serif);border:1px solid rgba(181,137,42,.42);box-shadow:var(--shadow-sm)}
 
+/* Signature écran de connexion */
+.login-sig{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);text-align:center;color:var(--muted)}
+.login-sig p{margin:0 0 3px;font-size:.86em;letter-spacing:.01em}
+.login-sig strong{color:var(--navy);font-family:var(--font-head);letter-spacing:.02em}
+.login-sig small{font-size:.77em;color:var(--muted)}
+
 /* Diagnostic */
 .advice-item{padding:12px;border-radius:10px;margin-top:9px;border:1px solid var(--line);background:var(--surface-2);display:flex;flex-direction:column;gap:6px}
 .advice-item.crit{background:var(--danger-soft);border-color:rgba(166,46,46,.32)}
@@ -364,7 +370,26 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const slug = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
-const pick = a => a[Math.floor(Math.random() * a.length)];
+const normName = s => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+const hashStr = s => { let h = 2166136261; const str = String(s || ""); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const randIdx = n => {
+  if (n <= 1) return 0;
+  try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+  catch (e) { return Math.floor(Math.random() * n); }
+};
+const pick = a => a[randIdx(a.length)];
+const pickFresh = (a, slot) => {
+  if (!a || !a.length) return "";
+  if (a.length === 1) return a[0];
+  const store = getJSON("am_used_vars") || {};
+  const used = Array.isArray(store[slot]) ? store[slot] : [];
+  let avail = a.map((_, i) => i).filter(i => !used.includes(i));
+  if (!avail.length) avail = a.map((_, i) => i).filter(i => i !== used[used.length - 1]);
+  const chosen = avail[randIdx(avail.length)];
+  store[slot] = [...used.slice(-(a.length - 2)), chosen];
+  setLS("am_used_vars", JSON.stringify(store));
+  return a[chosen];
+};
 const countWords = s => String(s || "").replace(/\[À COMPLÉTER[^\]]*\]/g," ").trim().split(/\s+/).filter(Boolean).length;
 const enc = x => new TextEncoder().encode("memoire-ok:" + x);
 const wa = (n, t) => `https://wa.me/${n}?text=${encodeURIComponent(t)}`;
@@ -379,6 +404,7 @@ const normTel = raw => {
 const getJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const setLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const safeRevoke = url => setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+const alwaysPrelimPage = n => n === "Liste des tableaux" || n === "Liste des figures";
 const toast = msg => {
   let el = $("#toastEl");
   if (!el) { el = document.createElement("div"); el.id = "toastEl"; el.className = "toast"; document.body.append(el); }
@@ -870,8 +896,10 @@ const snapshotVersion = (label = "") => {
 };
 async function approved(code) {
   try {
+    const nm = normName(userName());
+    if (!nm || !code) return false;
     const k = await crypto.subtle.importKey("jwk", PUB, EC, false, ["verify"]);
-    return await crypto.subtle.verify(ALG, k, Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0)), enc(key.slice(8)));
+    return await crypto.subtle.verify(ALG, k, Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0)), enc(key.slice(8) + ":" + nm));
   } catch (e) { return false; }
 }
 const helpBtn = () => link(wa(WA, `Bonjour l’équipe Hacken, je suis ${userName() || "un étudiant"} (numéro ${key ? key.slice(8) : ""}). J’ai besoin d’assistance sur mon mémoire.`), "💬 Contacter l’équipe (WhatsApp)");
@@ -1143,13 +1171,21 @@ function auditMemoire(d = acc?.d || {}) {
   if (dom === "droit" && !fieldVal(3, "Cadre juridique et réglementaire", d).trim()) {
     pushTip("warn", "Discipline", "Cadre juridique recommandé en Droit", "Activez les rubriques avancées au chapitre 1 pour compléter les lois et jurisprudences.", 3);
   }
-  if (!fieldVal(1, "Mots-clés", d).trim()) {
-    pRig -= 2;
-    pushTip("warn", "Finition", "Mots-clés absents", "Ajoutez 5 à 6 mots-clés à l’étape Préliminaires.", 1);
-  }
   pRig = Math.max(0, pRig);
 
-  const score = Math.min(100, pStruct + pDepth + pCoh + pEmp + pRig);
+  // Bonus préliminaires boostés : Dédicace (+2), Remerciements (+3), Mots-clés (+3)
+  const dedOk = !!fieldVal(1, "Dédicace", d).trim();
+  const remOk = !!fieldVal(1, "Remerciements", d).trim();
+  const kwOk = !!fieldVal(1, "Mots-clés", d).trim();
+  const prelimBoost = (dedOk ? 2 : 0) + (remOk ? 3 : 0) + (kwOk ? 3 : 0);
+  if (dedOk) pushTip("ok", "Préliminaires", "Dédicace renseignée (+2 pts)", "Votre page de dédicace valorise la présentation du mémoire.", 1);
+  else pushTip("warn", "Préliminaires", "Dédicace absente (+2 pts possibles)", "Ajoutez une dédicace à l’étape Préliminaires pour gagner +2 points.", 1);
+  if (remOk) pushTip("ok", "Préliminaires", "Remerciements renseignés (+3 pts)", "Vos remerciements sont bien pris en compte dans la note.", 1);
+  else pushTip("warn", "Préliminaires", "Remerciements absents (+3 pts possibles)", "Complétez vos remerciements à l’étape Préliminaires pour gagner +3 points.", 1);
+  if (kwOk) pushTip("ok", "Préliminaires", "Mots-clés renseignés (+3 pts)", "Les mots-clés améliorent le référencement et la clarté du résumé.", 1);
+  else pushTip("warn", "Préliminaires", "Mots-clés absents (+3 pts possibles)", "Ajoutez 5 à 6 mots-clés à l’étape Préliminaires pour gagner +3 points.", 1);
+
+  const score = Math.min(100, pStruct + pDepth + pCoh + pEmp + pRig + prelimBoost);
   const verdict = score >= 85 ? "Excellent niveau : prêt pour validation avec votre directeur"
     : score >= 65 ? "Bonne avancée : consolidez les sources et la discussion"
     : score >= 40 ? "Ossature solide : étoffez chaque chapitre et les données"
@@ -1159,7 +1195,7 @@ function auditMemoire(d = acc?.d || {}) {
 
   return {
     score, verdict, totalWords, filled, totalFields: ks.length, todos: todos.length,
-    srcs: srcs.length, surveys: surveys.length, dom,
+    srcs: srcs.length, surveys: surveys.length, dom, prelimBoost,
     pillars: [
       { label: "Structure", val: pStruct, max: 25 },
       { label: "Profondeur", val: pDepth, max: 20 },
@@ -1192,42 +1228,59 @@ function formatRef(z, idx = 0, norm = prefs.bibNorm || "apa") {
 const net = z => String(z || "").trim().replace(/\s+/g, " ").replace(/[.;:,]+$/, "")
   .replace(/^(La|Le|Les|L’|L')(?=\s|[a-zéèêàâ])/i, m => m.toLowerCase());
 const capFirst = z => z ? z[0].toUpperCase() + z.slice(1) : "";
+const escRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const VAR = [
-  ["Cette étude porte sur","Le présent travail porte sur","Notre recherche examine","Ce mémoire s’intéresse à"],
-  ["Elle cherche à","Elle vise à","Son ambition est de","Elle s’attache à"],
-  ["mérite une attention particulière","appelle un examen attentif","mérite d’être analysée avec rigueur","justifie une investigation approfondie"],
-  ["Nous en déduisons","De là découlent","Cette question centrale se décline en","Elle appelle les sous-questions suivantes :"],
-  ["nous formulons les hypothèses suivantes","nous avançons les hypothèses ci-après","les propositions suivantes sont soumises à vérification","nous retenons les hypothèses de travail ci-après"],
-  ["De manière spécifique, il s’agit de","Plus précisément, il s’agit de","En particulier, l’étude entend","De façon opérationnelle, il convient de"],
-  ["Sur le plan temporel","Dans la dimension temporelle","Quant à la période couverte","Du point de vue chronologique"],
-  ["Ce chapitre décrit","Ce chapitre expose","Le présent chapitre présente","Cette partie détaille méthodiquement"],
-  ["De futures recherches pourraient","Des travaux ultérieurs gagneraient à","Les recherches à venir pourront","D’autres investigations académiques pourraient"],
-  ["Ces hypothèses seront confrontées","Ces propositions seront éprouvées","Ces réponses provisoires seront vérifiées"],
-  ["Sur le plan pratique","Du point de vue managérial","Dans la pratique","Sur le plan opérationnel"],
-  ["Dans ce contexte","Dans cette perspective","Face à cette réalité","À la lumière de ce constat"],
-  ["Toutefois","Cependant","Néanmoins","En revanche"],
-  ["Ainsi","Par conséquent","C’est pourquoi","Dès lors"],
-  ["Il convient de souligner","Il importe de relever","Il est essentiel de noter","On retiendra particulièrement"]
+  ["Cette étude porte sur","Le présent travail porte sur","Notre recherche examine","Ce mémoire s’intéresse à","La présente investigation analyse","L’objet de ce travail porte sur","Nous consacrons cette étude à"],
+  ["Elle cherche à","Elle vise à","Son ambition est de","Elle s’attache à","Son objectif premier consiste à","Elle entend plus précisément","Notre démarche tend à"],
+  ["mérite une attention particulière","appelle un examen attentif","mérite d’être analysée avec rigueur","justifie une investigation approfondie","requiert une lecture scientifique soutenue","mérite un éclairage empirique précis","suscite un réel intérêt d’analyse"],
+  ["Nous en déduisons","De là découlent","Cette question centrale se décline en","Elle appelle les sous-questions suivantes :","Plus concrètement, cela conduit à","En découlent directement","Cette interrogation se prolonge par"],
+  ["nous formulons les hypothèses suivantes","nous avançons les hypothèses ci-après","les propositions suivantes sont soumises à vérification","nous retenons les hypothèses de travail ci-après","nous soumettons à l’épreuve du terrain les propositions suivantes","trois hypothèses directrices guident l’étude","nous posons à titre provisoire les hypothèses suivantes"],
+  ["De manière spécifique, il s’agit de","Plus précisément, il s’agit de","En particulier, l’étude entend","De façon opérationnelle, il convient de","Dans le détail, la recherche vise à","Sous un angle concret, il s’agit de","De façon ciblée, nous entendons"],
+  ["Sur le plan temporel","Dans la dimension temporelle","Quant à la période couverte","Du point de vue chronologique","Pour ce qui est de l’horizon temporel","Concernant la fenêtre d’observation","Sur l’étendue chronologique"],
+  ["Ce chapitre décrit","Ce chapitre expose","Le présent chapitre présente","Cette partie détaille méthodiquement","Cette section développe avec méthode","Ce volet explicite","Nous exposons dans ce chapitre"],
+  ["De futures recherches pourraient","Des travaux ultérieurs gagneraient à","Les recherches à venir pourront","D’autres investigations académiques pourraient","Des études complémentaires mériteraient de","Les prochains chercheurs pourraient utilement","Des prolongements scientifiques pourront"],
+  ["Ces hypothèses seront confrontées","Ces propositions seront éprouvées","Ces réponses provisoires seront vérifiées","Ces formulations seront testées","Ces pistes explicatives seront examinées","Ces conjectures seront évaluées"],
+  ["Sur le plan pratique","Du point de vue managérial","Dans la pratique","Sur le plan opérationnel","Pour les acteurs de terrain","Dans la conduite concrète des activités","Sur le volet décisionnel"],
+  ["Dans ce contexte","Dans cette perspective","Face à cette réalité","À la lumière de ce constat","Dans un tel environnement","Au regard de ce cadre","Compte tenu de cette dynamique"],
+  ["Toutefois","Cependant","Néanmoins","En revanche","Pour autant","Malgré cela","Nonobstant ce constat"],
+  ["Ainsi","Par conséquent","C’est pourquoi","Dès lors","De ce fait","En conséquence","Pour cette raison"],
+  ["Il convient de souligner","Il importe de relever","Il est essentiel de noter","On retiendra particulièrement","Il y a lieu d’observer","Il sied de préciser","Soulignons d’emblée"]
 ];
 const vary = t => {
-  const out = VAR.reduce((a, l) => a.replace(l[0], () => pick(l)), t);
+  const out = VAR.reduce((a, l, i) => a.replace(new RegExp(escRe(l[0]), "g"), () => pickFresh(l, "var_" + i)), t);
   return prefs.autoTypo ? typoClean(out) : out;
 };
 
-const annonce = f => pick([
-  "Ce chapitre aborde successivement les points suivants",
-  "Les développements de ce chapitre s’articulent autour des points ci-après",
-  "Pour traiter méthodiquement cette partie, nous examinons tour à tour",
-  "La progression scientifique de ce chapitre suit les étapes suivantes"
-]) + " : " + f.map(n => n.toLowerCase()).join(" ; ") + ".";
+const annonce = f => {
+  const opts = [
+    "Ce chapitre aborde successivement les points suivants",
+    "Les développements de ce chapitre s’articulent autour des points ci-après",
+    "Pour traiter méthodiquement cette partie, nous examinons tour à tour",
+    "La progression scientifique de ce chapitre suit les étapes suivantes",
+    "L’organisation interne de ce chapitre repose sur les axes suivants",
+    "Afin d’éclairer cette étape de la recherche, nous présentons successivement",
+    "Le parcours analytique de ce chapitre couvre les rubriques suivantes",
+    "Les analyses regroupées dans ce chapitre suivent l’ordre ci-après"
+  ];
+  const idx = hashStr(userName() + "|" + fieldVal(0, "Sujet du mémoire") + "|" + f.join(",")) % opts.length;
+  return opts[idx] + " : " + f.map(n => n.toLowerCase()).join(" ; ") + ".";
+};
 
-const fin = c => pick([
-  `Ainsi s’achève le chapitre ${c}, dont les acquis préparent directement la démonstration suivante.`,
-  `Au terme du chapitre ${c}, l’ensemble des éléments annoncés a été exposé de manière structurée.`,
-  `Les repères dégagés dans le chapitre ${c} constituent le socle sur lequel repose la suite de l’étude.`,
-  `Le chapitre ${c} se conclut sur ces constats, ouvrant la voie aux développements ultérieurs.`
-]);
+const fin = c => {
+  const opts = [
+    `Ainsi s’achève le chapitre ${c}, dont les acquis préparent directement la démonstration suivante.`,
+    `Au terme du chapitre ${c}, l’ensemble des éléments annoncés a été exposé de manière structurée.`,
+    `Les repères dégagés dans le chapitre ${c} constituent le socle sur lequel repose la suite de l’étude.`,
+    `Le chapitre ${c} se conclut sur ces constats, ouvrant la voie aux développements ultérieurs.`,
+    `Cette synthèse clôt le chapitre ${c} et assure la transition logique vers l’étape suivante.`,
+    `Les enseignements rassemblés au chapitre ${c} éclairent directement la suite de notre investigation.`,
+    `Avec ces conclusions partielles, le chapitre ${c} pose les bases nécessaires à la poursuite de l’analyse.`,
+    `Le bilan du chapitre ${c} ainsi dressé permet d’aborder sereinement la partie qui suit.`
+  ];
+  const idx = hashStr(userName() + "|" + fieldVal(0, "Sujet du mémoire") + "|fin|" + c) % opts.length;
+  return opts[idx];
+};
 
 function buildStylePhrase(tone) {
   if (tone === "analytique") return {
@@ -1286,41 +1339,69 @@ function textes(x, y, o, v, p, tone = prefs.tone || "classique") {
     "« La science consiste à passer d’un étonnement à un autre. » — Aristote",
     "« Il n’est pas de vent favorable pour celui qui ne sait pas où il va. » — Sénèque",
     "« Ce qui se conçoit bien s’énonce clairement, et les mots pour le dire arrivent aisément. » — Nicolas Boileau",
-    "« La rigueur scientifique est la première forme de respect envers le lecteur. » — Max Weber (esprit méthodologique)"
+    "« La rigueur scientifique est la première forme de respect envers le lecteur. » — Max Weber (esprit méthodologique)",
+    "« Le doute est le commencement de la sagesse. » — René Descartes",
+    "« On ne mesure bien que ce que l’on connaît, et l’on ne connaît bien que ce que l’on observe avec méthode. » — Claude Bernard",
+    "« La recherche est un effort patient pour rendre intelligible la complexité du réel. » — Gaston Bachelard",
+    "« Observer sans méthode conduit à l’opinion ; analyser avec rigueur mène à la connaissance. » — Émile Durkheim"
   ];
 
   return [
     [1, "Déclaration d’originalité", `Je soussigné(e), ${nom}, déclare sur l’honneur que le présent mémoire intitulé « ${fieldVal(0,"Sujet du mémoire",d) || `${X} et ${y} au sein de ${lieu} (${p})`} » est le fruit exclusif de mes recherches personnelles. Toutes les sources, citations, théories et données empruntées à d’autres auteurs ou institutions ont été fidèlement signalées et référencées dans la bibliographie. Ce travail n’a jamais été présenté ni défendu en vue de l’obtention d’un autre grade académique.`],
-    [1, "Épigraphe", pick(epigraphs)],
-    [1, "Avant-propos", pick([
+    [1, "Épigraphe", pickFresh(epigraphs, "epigraph")],
+    [1, "Avant-propos", pickFresh([
       `Le présent mémoire s’inscrit dans l’aboutissement de notre parcours universitaire et traduit la volonté d’appliquer les acquis théoriques à une réalité concrète : ${lieu}. L’étude de la relation entre ${x} et ${y} sur la période ${p} procède d’un intérêt académique constant pour la compréhension des enjeux contemporains de notre discipline.\nAu-delà des exigences réglementaires de fin de cycle, ce travail nous a permis de développer notre sens critique, notre rigueur méthodologique et notre capacité à confronter les modèles théoriques aux faits observables.`,
-      `La réalisation de ce mémoire constitue une étape décisive de notre formation supérieure. Elle nous a conduit à examiner de manière approfondie l’articulation entre ${x} et ${y} au sein de ${lieu} durant la période ${p}.\nNous formulons le vœu que les analyses et pistes dégagées puissent nourrir la réflexion des chercheurs, des praticiens et des décideurs confrontés à des problématiques analogues.`
-    ])],
+      `La réalisation de ce mémoire constitue une étape décisive de notre formation supérieure. Elle nous a conduit à examiner de manière approfondie l’articulation entre ${x} et ${y} au sein de ${lieu} durant la période ${p}.\nNous formulons le vœu que les analyses et pistes dégagées puissent nourrir la réflexion des chercheurs, des praticiens et des décideurs confrontés à des problématiques analogues.`,
+      `Ce travail de fin de cycle couronne plusieurs années d’apprentissage et d’initiation à la recherche scientifique. En choisissant d’examiner ${x} face à ${y} dans le contexte précis de ${lieu} (${p}), nous avons voulu relier l’exigence conceptuelle à l’observation attentive du terrain.\nCe parcours de rédaction nous a forgé une discipline intellectuelle durable, fondée sur la vérification des sources et la prudence dans l’interprétation.`,
+      `Issu d’une démarche personnelle de curiosité scientifique et d’observation pratique, ce mémoire s’intéresse au lien entre ${x} et ${y} chez ${o}, à ${v}, sur l’intervalle ${p}.\nPuisse cette contribution modeste mais rigoureuse susciter de nouveaux questionnements et servir d’appui aux lecteurs intéressés par cette thématique.`,
+      `Rédigé au terme de notre cycle universitaire, le présent travail témoigne de notre volonté de mettre les outils méthodologiques acquis au service d’une problématique concrète observée à ${lieu} entre ${p} : la dynamique reliant ${x} et ${y}.\nNous avons veillé à concilier clarté d’exposition, honnêteté scientifique et utilité pratique pour les acteurs concernés.`
+    ], "avant_propos")],
     [1, "Abréviations et acronymes", acronymsAuto || `${T} : listez chaque sigle utilisé dans votre mémoire suivi de sa signification complète].`],
-    [1, "Résumé", pick([
+    [1, "Résumé", pickFresh([
       `Cette étude porte sur la relation entre ${x} et ${y} au sein de ${lieu}, durant la période ${p}. Face aux enjeux soulevés sur ce terrain, elle vise à décrire les pratiques relatives à ${x}, à apprécier la situation concernant ${y} et à examiner les liens entre ces deux dimensions. ${T} : précisez l’approche méthodologique retenue, la taille de l’échantillon, les résultats majeurs obtenus et la conclusion opérationnelle].`,
-      `Le présent mémoire analyse l’interaction entre ${x} et ${y} dans le cas de ${lieu} (${p}). Partant d’un constat empirique documenté, la démarche articule revue de littérature, investigation de terrain et analyse rigoureuse des données. ${T} : méthode exacte, résultats chiffrés essentiels, verdict sur les hypothèses et recommandation principale].`
-    ])],
+      `Le présent mémoire analyse l’interaction entre ${x} et ${y} dans le cas de ${lieu} (${p}). Partant d’un constat empirique documenté, la démarche articule revue de littérature, investigation de terrain et analyse rigoureuse des données. ${T} : méthode exacte, résultats chiffrés essentiels, verdict sur les hypothèses et recommandation principale].`,
+      `Consacrée à l’examen de ${x} et de ${y} auprès de ${lieu} sur la période ${p}, cette recherche répond à une préoccupation majeure de terrain. Elle décrit l’existant, mesure les évolutions observables et vérifie la portée des relations supposées entre les variables étudiées. ${T} : indiquez la méthode, l’échantillon, les principaux constats empiriques et la portée des conclusions].`,
+      `Notre travail s’intéresse au rôle de ${x} dans l’évolution de ${y} au sein de ${lieu} (${p}). En mobilisant des repères théoriques adaptés et une collecte structurée sur le terrain, il ambitionne de produire un diagnostic objectif et exploitable. ${T} : résumez la stratégie d’enquête, les chiffres clés, l’issue des hypothèses et la recommandation centrale].`,
+      `Cette recherche explore dans quelle mesure ${x} accompagne ou explique ${y} au niveau de ${lieu} durant ${p}. L’investigation combine analyse documentaire et données empiriques afin d’apporter des réponses vérifiées aux questions posées. ${T} : précisez la taille de la population/échantillon, les résultats majeurs et la conclusion retenue].`
+    ], "resume")],
     [1, "Abstract (anglais)", `This thesis examines the relationship between ${x} and ${y} within ${lieu} over the period ${p}. It aims to describe current practices, assess observed outcomes, and analyze the links between both dimensions. [À COMPLÉTER : summarize methodology, sample size, main empirical findings, and key conclusion in English].`],
     [1, "Mots-clés", `${x} ; ${y} ; ${o} ; ${v} ; ${dom === "droit" ? "effectivité juridique" : dom === "sante" ? "santé publique" : "performance organisationnelle"}`],
     [2, "Contexte et pertinence de l’étude", `${st.lead}\n${st.bridge} ${x}, d’une part, et ${y}, d’autre part, mérite une attention particulière. En République Démocratique du Congo comme dans de nombreuses économies et institutions contemporaines, la qualité des décisions repose de plus en plus sur des diagnostics documentés plutôt que sur des approximations.\n${st.method} C’est pourquoi la présente recherche s’ancre sur un terrain circonscrit et concret : ${lieu}, couvrant la période ${p}.`],
-    [2, "Phénomène observé", pick([
+    [2, "Phénomène observé", pickFresh([
       `Sur le terrain de ${lieu}, plusieurs constats factuels interpellent l’observateur quant à l’évolution de ${x} et de ${y} entre ${p}. ${T} : insérez ici 2 ou 3 faits vérifiables, statistiques internes, dates ou dysfonctionnements relevés durant votre stage ou pré-enquête].\nCes observations soulèvent une préoccupation centrale : dans quelle mesure les modalités actuelles de ${x} expliquent-elles la situation constatée au niveau de ${y} ?`,
-      `L’examen préliminaire de ${lieu} révèle des écarts notables entre les objectifs attendus et les réalités vécues en matière de ${y}. ${T} : présentez les indicateurs précis, témoignages ou chiffres qui prouvent l’existence du problème étudié].\nFace à ce constat, une investigation rigoureuse centrée sur ${x} s’impose afin d’identifier les véritables leviers explicatifs.`
-    ])],
+      `L’examen préliminaire de ${lieu} révèle des écarts notables entre les objectifs attendus et les réalités vécues en matière de ${y}. ${T} : présentez les indicateurs précis, témoignages ou chiffres qui prouvent l’existence du problème étudié].\nFace à ce constat, une investigation rigoureuse centrée sur ${x} s’impose afin d’identifier les véritables leviers explicatifs.`,
+      `Au cours de la période ${p}, l’activité de ${lieu} a mis en lumière des signaux concrets touchant à la fois ${x} et ${y}. ${T} : décrivez les faits observables, les évolutions récentes ou les difficultés concrètement documentées].\nCe décalage apparent justifie que la recherche s’arrête sur les mécanismes reliant réellement ces deux dimensions.`,
+      `Dans la pratique quotidienne de ${o} à ${v}, la question de ${y} revient de manière récurrente dans les échanges et les bilans internes. ${T} : appuyez ce constat par des données factuelles, extraits de rapports ou observations directes datées].\nC’est cette réalité tangible qui fonde l’intérêt d’examiner de près l’organisation de ${x}.`,
+      `Une première immersion documentaire et empirique au sein de ${lieu} laisse apparaître des contrastes significatifs dans la manière dont ${x} se déploie et dont ${y} évolue sur ${p}. ${T} : citez deux à trois faits vérifiables qui illustrent la tension observée].\nIl devient dès lors pertinent d’interroger scientifiquement la nature exacte de ce phénomène.`
+    ], "phenomene")],
     [2, "État de la question", `Plusieurs publications scientifiques issues de bases reconnues abordent des questions voisines de notre thème.\n\n${empiricalRows}\n\nToutefois, la plupart de ces recherches s’inscrivent dans des contextes géographiques, institutionnels ou chronologiques différents. Notre mémoire entend combler cette lacune en analysant précisément le cas de ${lieu} durant la période ${p}.`],
-    [2, "Problématique", pick([
+    [2, "Problématique", pickFresh([
       `Sur le plan théorique, ${x} entretient généralement un lien significatif avec ${y}. Toutefois, cette relation n’est ni automatique ni uniforme d’une organisation à l’autre ; elle varie selon le contexte institutionnel, les ressources mobilisées et les pratiques concrètes des acteurs.\nAinsi, notre question principale se formule comme suit : quelle relation existe-t-il entre ${x} et ${y} au sein de ${lieu} sur la période ${p} ?\nNous en déduisons trois questions spécifiques :\n1. Comment ${x} se caractérise-t-il concrètement au sein de ${o} ?\n2. Quelle est l’évolution et la situation observée concernant ${y} sur la période retenue ?\n3. Dans quelle mesure et par quels mécanismes ${x} influence-t-il ${y} ?`,
-      `Bien que la littérature souligne l’importance de ${x} pour expliquer ${y}, la transposition directe de résultats étrangers aux réalités locales de ${v} exige prudence et vérification.\nDès lors, la préoccupation centrale de ce travail est la suivante : dans quelle mesure ${x} détermine-t-il l’évolution de ${y} au sein de ${lieu} (${p}) ?\nDe cette question principale découlent trois interrogations spécifiques : comment se déploie ${x} dans cette structure ? Quels sont les faits majeurs caractérisant ${y} ? Quels liens empiriques peut-on établir entre les deux ?`
-    ])],
-    [2, "Hypothèses de recherche", pick([
+      `Bien que la littérature souligne l’importance de ${x} pour expliquer ${y}, la transposition directe de résultats étrangers aux réalités locales de ${v} exige prudence et vérification.\nDès lors, la préoccupation centrale de ce travail est la suivante : dans quelle mesure ${x} détermine-t-il l’évolution de ${y} au sein de ${lieu} (${p}) ?\nDe cette question principale découlent trois interrogations spécifiques : comment se déploie ${x} dans cette structure ? Quels sont les faits majeurs caractérisant ${y} ? Quels liens empiriques peut-on établir entre les deux ?`,
+      `La compréhension du couple « ${x} – ${y} » demeure un enjeu délicat dès lors que l’on quitte les généralités théoriques pour observer une institution précise telle que ${lieu}. Les écarts constatés sur le terrain invitent à dépasser les postulats admis.\nNotre question centrale s’énonce donc ainsi : comment ${x} s’articule-t-il avec ${y} au sein de ${lieu} entre ${p} ?\nElle se précise autour de trois questions subsidiaires :\n1. Quel état des lieux peut-on dresser de ${x} à ${o} ?\n2. Quelles tendances majeures caractérisent ${y} durant la période analysée ?\n3. Quel impact effectif peut-on attribuer à ${x} sur ${y} ?`,
+      `Si de nombreux auteurs relient favorablement ${x} à ${y}, l’intensité et la direction de ce lien restent fortement dépendantes des conditions propres à chaque terrain. Le cas de ${lieu} (${p}) illustre la nécessité d’une vérification localisée.\nLa problématique de cette étude se résume en une interrogation directrice : quel est l’effet de ${x} sur ${y} au sein de ${lieu} sur la période ${p} ?\nPour y répondre méthodiquement, nous examinerons : la configuration actuelle de ${x}, le niveau observé de ${y}, et la relation concrète unissant ces deux réalités.`,
+      `Face aux enjeux observés à ${o} (${v}), l’existence d’un lien optimal entre ${x} et ${y} ne saurait être présumée sans démonstration empirique. C’est précisément cette tension entre théorie et réalité de terrain qui fonde notre réflexion.\nDès lors, comment caractériser la relation entre ${x} et ${y} au sein de ${lieu} durant ${p} ?\nDe cette interrogation naissent trois questions opérationnelles : quelles sont les pratiques dominantes liées à ${x} ? Comment évolue ${y} sur la période considérée ? Dans quelle proportion ${x} explique-t-il les variations relevées sur ${y} ?`
+    ], "problematique")],
+    [2, "Hypothèses de recherche", pickFresh([
       `À titre de réponses provisoires, nous formulons les hypothèses suivantes :\nH1 : ${x} fait l’objet de pratiques structurées mais perfectibles au sein de ${o}.\nH2 : la situation concernant ${y} connaît des variations perceptibles au cours de la période ${p}.\nH3 : il existe une relation significative entre ${x} et ${y} au sein de ${lieu}.\nCes hypothèses seront confrontées aux données empiriques collectées sur le terrain.`,
-      `Pour orienter notre investigation, les propositions suivantes sont soumises à vérification :\nH1 : le déploiement de ${x} au sein de ${o} présente à la fois des acquis et des insuffisances notables.\nH2 : l’évolution de ${y} entre ${p} demeure sensible aux conditions organisationnelles observées.\nH3 : un renforcement de ${x} est associé à une amélioration significative de ${y}.\nChaque hypothèse sera évaluée à l’aide des méthodes exposées au deuxième chapitre.`
-    ])],
-    [2, "Objectifs de recherche", `L’objectif général de ce mémoire est d’analyser la relation entre ${x} et ${y} au sein de ${lieu} durant la période ${p}.\nDe manière spécifique, il s’agit de :\n- décrire les pratiques et caractéristiques de ${x} au sein de ${o} ;\n- évaluer la situation et l’évolution observée concernant ${y} ;\n- examiner les liens entre ${x} et ${y} afin de formuler des recommandations réalistes et mesurables.`],
+      `Pour orienter notre investigation, les propositions suivantes sont soumises à vérification :\nH1 : le déploiement de ${x} au sein de ${o} présente à la fois des acquis et des insuffisances notables.\nH2 : l’évolution de ${y} entre ${p} demeure sensible aux conditions organisationnelles observées.\nH3 : un renforcement de ${x} est associé à une amélioration significative de ${y}.\nChaque hypothèse sera évaluée à l’aide des méthodes exposées au deuxième chapitre.`,
+      `En guise de fils conducteurs analytiques, trois hypothèses de travail sont retenues :\nH1 : ${x} repose sur des mécanismes identifiables mais inégalement appliqués à ${o}.\nH2 : les indicateurs relatifs à ${y} révèlent une dynamique évolutive contrastée entre ${p}.\nH3 : la qualité de ${x} exerce une influence appréciable sur le niveau de ${y} au sein de ${lieu}.\nCes propositions seront confirmées, nuancées ou infirmées à la lumière des résultats du chapitre 3.`,
+      `À partir des lectures préliminaires, nous avançons les réponses anticipées ci-après :\nH1 : les dispositifs associés à ${x} chez ${o} présentent des marges d’amélioration concrètes.\nH2 : le comportement de ${y} sur la période ${p} traduit l’existence de contraintes internes et externes.\nH3 : il existe un lien observable et significatif entre ${x} et ${y} sur le terrain étudié.\nLa vérification empirique permettra d’en apprécier rigoureusement la validité.`
+    ], "hypotheses")],
+    [2, "Objectifs de recherche", pickFresh([
+      `L’objectif général de ce mémoire est d’analyser la relation entre ${x} et ${y} au sein de ${lieu} durant la période ${p}.\nDe manière spécifique, il s’agit de :\n- décrire les pratiques et caractéristiques de ${x} au sein de ${o} ;\n- évaluer la situation et l’évolution observée concernant ${y} ;\n- examiner les liens entre ${x} et ${y} afin de formuler des recommandations réalistes et mesurables.`,
+      `Cette recherche poursuit comme objectif principal d’expliquer dans quelle mesure ${x} interagit avec ${y} à ${lieu} (${p}).\nPlus précisément, l’étude entend :\n- dresser un diagnostic précis de ${x} chez ${o} ;\n- mesurer ou apprécier les faits caractéristiques de ${y} sur la période retenue ;\n- vérifier l’existence d’une relation significative entre les deux dimensions et proposer des pistes d’action adaptées.`,
+      `L’ambition globale de notre travail est de comprendre et d’évaluer l’articulation entre ${x} et ${y} au sein de ${lieu} sur la période ${p}.\nÀ cet effet, trois objectifs spécifiques sont poursuivis :\n- identifier les modalités concrètes de ${x} ;\n- apprécier l’état et les tendances de ${y} ;\n- établir la portée du lien entre ${x} et ${y} en vue d’orienter les décisions des acteurs concernés.`
+    ], "objectifs")],
     [2, "Démarche méthodologique", `La démarche suivie combine recherche documentaire multi-sources et investigation empirique. Les sources secondaires proviennent d’ouvrages de référence, d’articles scientifiques indexés (HAL, OpenAlex, Crossref, OpenLibrary, Semantic Scholar) et de documents institutionnels. ${T} : précisez l’approche retenue (quantitative, qualitative ou mixte), la technique de collecte et le logiciel d’analyse].`],
-    [2, "Choix et intérêt du sujet", `Le choix de ce sujet revêt un triple intérêt.\nSur le plan personnel, il nous permet de confronter les enseignements reçus durant notre parcours académique aux exigences concrètes du terrain à ${o}.\nSur le plan scientifique, il contribue à enrichir la documentation francophone sur la relation entre ${x} et ${y} en RDC.\nSur le plan pratique, les constats et recommandations proposés pourront appuyer les responsables de ${o} dans l’amélioration de leurs décisions.`],
-    [2, "Délimitation de l’étude", `Afin de garantir la précision scientifique de notre travail, nous le délimitons sur trois plans.\nSur le plan spatial, l’étude porte exclusivement sur ${lieu}.\nSur le plan temporel, l’analyse couvre la période ${p}, retenue pour l’actualité et l’accessibilité des données.\nSur le plan thématique, la recherche se concentre sur le lien entre ${x} et ${y}, sans prétendre épuiser toutes les problématiques connexes de l’organisation.`],
+    [2, "Choix et intérêt du sujet", pickFresh([
+      `Le choix de ce sujet revêt un triple intérêt.\nSur le plan personnel, il nous permet de confronter les enseignements reçus durant notre parcours académique aux exigences concrètes du terrain à ${o}.\nSur le plan scientifique, il contribue à enrichir la documentation francophone sur la relation entre ${x} et ${y} en RDC.\nSur le plan pratique, les constats et recommandations proposés pourront appuyer les responsables de ${o} dans l’amélioration de leurs décisions.`,
+      `L’intérêt de la présente étude se manifeste à trois niveaux complémentaires.\nÀ titre personnel, ce thème prolonge notre curiosité intellectuelle et notre souhait de maîtriser les réalités liées à ${x} à ${v}.\nÀ titre scientifique, il offre un matériau empirique contextualisé susceptible d’alimenter le débat sur ${y}.\nÀ titre pratique, il fournit aux dirigeants de ${o} des repères concrets et mesurables pour optimiser leurs actions.`
+    ], "choix_interet")],
+    [2, "Délimitation de l’étude", pickFresh([
+      `Afin de garantir la précision scientifique de notre travail, nous le délimitons sur trois plans.\nSur le plan spatial, l’étude porte exclusivement sur ${lieu}.\nSur le plan temporel, l’analyse couvre la période ${p}, retenue pour l’actualité et l’accessibilité des données.\nSur le plan thématique, la recherche se concentre sur le lien entre ${x} et ${y}, sans prétendre épuiser toutes les problématiques connexes de l’organisation.`,
+      `Pour assurer la rigueur et la faisabilité de l’investigation, son périmètre est rigoureusement circonscrit.\nSpatialement, nos observations se limitent à ${lieu}.\nTemporellement, l’étude retient la séquence ${p}, jugée représentative des évolutions récentes.\nThématiquement, l’analyse est centrée sur l’interaction entre ${x} et ${y}, à l’exclusion des questions étrangères à notre problématique.`
+    ], "delimitation")],
     [2, "Structure du mémoire", `Hormis l’introduction générale et la conclusion générale, ce mémoire comprend trois chapitres. Le premier chapitre expose la revue de littérature ainsi que les cadres conceptuel, théorique et juridique. Le deuxième chapitre décrit la démarche méthodologique suivie pour la collecte et le traitement des données. Le troisième chapitre présente, analyse et discute les résultats empiriques avant de proposer des recommandations opérationnelles.`],
     [3, "Introduction du chapitre", `Ce chapitre rassemble les fondements scientifiques nécessaires à l’analyse de la relation entre ${x} et ${y}. Il précise la démarche documentaire suivie, présente et critique les travaux empiriques antérieurs, clarifie les concepts clés et mobilise les cadres théorique et réglementaire qui soutiennent notre modèle d’analyse.`],
     [3, "Démarche de la revue de littérature", `La revue de littérature a été effectuée selon une procédure transparente et vérifiable. Plusieurs bases académiques complémentaires ont été interrogées simultanément : HAL (archives ouvertes francophones), OpenAlex, Crossref, OpenLibrary et Semantic Scholar, complétées par des ouvrages en bibliothèque universitaire. Les requêtes ont combiné des mots-clés français et anglais liés à « ${x} » et « ${y} ». Les sources ont été retenues selon leur pertinence thématique, leur validité scientifique et leur actualité.`],
@@ -1360,10 +1441,12 @@ function textes(x, y, o, v, p, tone = prefs.tone || "classique") {
     [5, "Plan d’action des recommandations", `Action 1 : ${T} : intitulé] | Responsable : ${T} : service] | Échéance : ${T} : 3–6 mois] | Indicateur : ${T} : mesure de réussite].\nAction 2 : ${T} : intitulé] | Responsable : ${T} : service] | Échéance : ${T} : 6–12 mois] | Indicateur : ${T} : mesure de réussite].\nAction 3 : ${T} : intitulé] | Responsable : ${T} : service] | Échéance : ${T} : 12–24 mois] | Indicateur : ${T} : mesure de réussite].`],
     [5, "Limites et perspectives", `La portée des présentes conclusions doit être appréciée au regard du périmètre retenu : un seul terrain (${lieu}) et la période ${p}. De futures recherches pourraient élargir l’analyse à plusieurs organisations comparables, mobiliser un échantillon plus vaste ou adopter un suivi longitudinal.`],
     [5, "Conclusion du chapitre", fin(3)],
-    [6, "Conclusion générale", pick([
+    [6, "Conclusion générale", pickFresh([
       `Le présent mémoire s’est donné pour objectif d’analyser la relation entre ${x} et ${y} au sein de ${lieu} durant la période ${p}. Pour répondre à la problématique posée, nous avons articulé une revue de littérature multi-sources, un cadre méthodologique rigoureux et l’examen des données recueillies sur terrain.\n${T} : synthétisez en un paragraphe dense les réponses aux questions spécifiques et l’issue finale de H1, H2 et H3, sans introduire de nouvelle donnée].\nEn définitive, les constats dégagés offrent des repères concrets aux responsables concernés et invitent à poursuivre la réflexion sur des terrains complémentaires afin d’enrichir la compréhension du phénomène étudié.`,
-      `Au terme de ce travail consacré à ${x} et ${y} dans le cas de ${lieu} (${p}), rappelons que la question centrale portait sur la nature et la portée du lien entre ces deux réalités.\n${T} : résumez fidèlement vos principaux résultats, les preuves vérifiant chaque hypothèse et votre recommandation prioritaire].\nSi les limites inhérentes au périmètre étudié appellent la prudence, les pistes dégagées constituent une base utile tant pour la pratique professionnelle que pour la recherche académique ultérieure.`
-    ])],
+      `Au terme de ce travail consacré à ${x} et ${y} dans le cas de ${lieu} (${p}), rappelons que la question centrale portait sur la nature et la portée du lien entre ces deux réalités.\n${T} : résumez fidèlement vos principaux résultats, les preuves vérifiant chaque hypothèse et votre recommandation prioritaire].\nSi les limites inhérentes au périmètre étudié appellent la prudence, les pistes dégagées constituent une base utile tant pour la pratique professionnelle que pour la recherche académique ultérieure.`,
+      `Nous arrivons au terme de notre étude portant sur ${x} et ${y} au sein de ${lieu} (${p}). Partant d’un constat empirique précis, notre démarche a mobilisé à la fois des repères théoriques éprouvés et une enquête de terrain structurée.\n${T} : rappelez sans nouvel élément vos résultats essentiels, la confirmation ou l’infirmation de chaque hypothèse et la principale recommandation].\nCe travail ouvre ainsi la voie à des investigations plus larges permettant de comparer ces tendances à d’autres organisations similaires.`,
+      `Clôturant cette recherche dédiée à l’articulation entre ${x} et ${y} chez ${o}, à ${v} (${p}), nous retenons la nécessité de fonder toute décision sur des observations documentées.\n${T} : dressez la synthèse finale des apports majeurs et du verdict sur H1, H2 et H3 sans citer de nouvelle source].\nAu-delà des frontières de ce mémoire, les pistes dégagées invitent les chercheurs et décideurs à approfondir durablement cette problématique.`
+    ], "conclusion_gen")],
     [6, "Bibliographie", biblioList],
     [6, "Webographie et sources institutionnelles", webList],
     [6, "Glossaire des termes clés", `${X} : ${T} : définition synthétique en 2 lignes].\n${Y} : ${T} : définition synthétique en 2 lignes].\nÉchantillon : sous-ensemble représentatif ou raisonné d’une population mère sélectionné pour l’étude.\nHypothèse de recherche : proposition provisoire formulée en réponse à une question de recherche et destinée à être vérifiée empiriquement.`],
@@ -1665,7 +1748,12 @@ function login(mode = "in") {
 
     <div style="text-align:right;margin-top:14px">
       <button type="button" id="adm" class="btn-sm btn-ghost" style="opacity:.5;font-size:11.5px">Espace administration</button>
-    </div>`;
+    </div>
+
+    <footer class="login-sig">
+      <p>Conçu et développé par <strong>Hacken</strong></p>
+      <small>Assistant Mémoire RDC · Plateforme créée le 29/12/2026 · Tous droits réservés</small>
+    </footer>`;
 
   $("#tabIn").onclick = () => login("in");
   $("#tabUp").onclick = () => login("up");
@@ -2023,6 +2111,10 @@ function profView() {
           <div class="pbar ${ratio >= 80 ? "ok" : ratio >= 50 ? "gold" : "warn"}"><i style="width:${ratio}%"></i></div>
         </div>`;
       }).join("")}
+      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line)">
+        <div style="display:flex;justify-content:space-between;font-size:.88em;font-weight:600"><span>Bonus (Dédicace, Remerciements, Mots-clés)</span><span>+${audit.prelimBoost} / 8 pts</span></div>
+        <div class="pbar ${audit.prelimBoost === 8 ? "ok" : audit.prelimBoost > 0 ? "gold" : "warn"}"><i style="width:${Math.round(100 * audit.prelimBoost / 8)}%"></i></div>
+      </div>
     </div>
 
     <div class="card">
@@ -2595,9 +2687,9 @@ function previewView() {
 
   const sections = [], tocItems = []; let ch = 0;
   S.slice(1).forEach((s, j) => {
-    const i = j + 1, fs = s[1].map(v => v.replace("*","")).filter(n => g(i, n));
+    const i = j + 1, fs = s[1].map(v => v.replace("*","")).filter(n => g(i, n) || (i === 1 && alwaysPrelimPage(n)));
     if (!fs.length) return;
-    if (i === 1) { fs.forEach(n => { tocItems.push([n, 0]); sections.push({ title: n.toUpperCase(), html: g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join("") }); }); return; }
+    if (i === 1) { fs.forEach(n => { tocItems.push([n, 0]); sections.push({ title: n.toUpperCase(), html: g(i, n) ? g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join("") : "" }); }); return; }
     if (i === 6) { fs.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); const t = n === "Bibliographie" ? "RÉFÉRENCES BIBLIOGRAPHIQUES" : n.toUpperCase(); tocItems.push([t, 0]); sections.push({ title: t, html: g(i, n).split(/\n+/).map(p => `<p class="${ref ? "paper-ref" : "paper-p"}">${highlightTodo(p)}</p>`).join("") }); }); return; }
     const isChap = i > 2; if (isChap) ch++;
     const title = (isChap ? s[0].replace(/\d/, ch) : s[0]).toUpperCase();
@@ -2639,10 +2731,8 @@ function pdf() {
   let y = 26, currentPageTitle = ""; const toc = [];
   const clean = t => String(t).replace(/[\u00a0\u202f]/g, " ").replace(/→/g, "->").replace(/[^\x20-\x7e\xa1-\xff’‘“”«»œŒæÆ–—…€\n]/g, "");
   const font = (b, z, it = false) => { doc.setFont("times", b && it ? "bolditalic" : b ? "bold" : it ? "italic" : "normal"); doc.setFontSize(z); };
-  const addContPage = () => {
-    doc.addPage(); y = 28;
-    if (currentPageTitle) { font(0, 8.5, true); doc.setTextColor(95, 95, 95); doc.text(clean(currentPageTitle).slice(0, 78), X + W / 2, 19, { align: "center" }); doc.setTextColor(0, 0, 0); }
-  };
+  const addDot = () => { doc.setFillColor(120, 120, 120); doc.circle(X + W / 2, 18.5, 0.65, "F"); doc.setFillColor(0, 0, 0); };
+  const addContPage = () => { doc.addPage(); y = 26; addDot(); };
   const room = h => { if (y + h > H_MAX) addContPage(); };
   const para = (t, just = true, ind = 0, hang = false) => {
     font(0, 12); const lineW = W - ind; const L = doc.splitTextToSize(clean(t), lineW);
@@ -2664,38 +2754,16 @@ function pdf() {
     L.forEach(l => { doc.text(l, center ? X + W / 2 : X, y, { align: center ? "center" : "left" }); y += 6.8; });
     y += 4;
   };
-  const drawCover = isGarde => {
-    if (!isGarde) doc.addPage();
-    currentPageTitle = ""; const g = (s, n) => fieldVal(s, n, d).trim(), cx = 105;
-    font(1, 16); let cy = 32;
-    doc.splitTextToSize(clean(univLabel(d)), W).forEach(l => { doc.text(l, cx, cy, { align: "center" }); cy += 8; });
-    font(1, 13); doc.splitTextToSize(clean(facLabel(g(0,"Faculté"))), W).forEach(l => { doc.text(l, cx, cy, { align: "center" }); cy += 7; });
-    if (g(0,"Département")) doc.splitTextToSize(clean("DÉPARTEMENT : " + g(0,"Département").toUpperCase()), W).forEach(l => { doc.text(l, cx, cy, { align: "center" }); cy += 6.5; });
-    if (g(0,"Option")) { font(0, 12); doc.text(clean("Option : " + g(0,"Option")), cx, cy, { align: "center" }); }
-    doc.setDrawColor(15, 43, 70); doc.setLineWidth(0.5); doc.line(X + 20, cy + 12, X + W - 20, cy + 12);
-    font(1, 15); const sLines = doc.splitTextToSize(clean((g(0,"Sujet du mémoire") || "[SUJET DU MÉMOIRE]").toUpperCase()), W);
-    let sy = 128 - sLines.length * 4; sLines.forEach(l => { doc.text(l, cx, sy, { align: "center" }); sy += 8; });
-    font(0, 12); doc.text(clean("Mémoire présenté et défendu en vue de l’obtention du grade de"), cx, 168, { align: "center" });
-    font(1, 12.5); doc.splitTextToSize(clean(g(0,"Grade préparé") || "[À COMPLÉTER]"), W).forEach((l, i) => doc.text(l, cx, 176 + i * 6.5, { align: "center" }));
-    font(0, 12); doc.text("Par", cx, 198, { align: "center" });
-    font(1, 13); doc.text(clean(g(0,"Nom complet") || "[NOM COMPLET]"), cx, 206, { align: "center" });
-    if (g(0,"Matricule (facultatif)")) { font(0, 11); doc.text(clean("Matricule : " + g(0,"Matricule (facultatif)")), cx, 213, { align: "center" }); }
-    if (isGarde) {
-      let dy = 236; font(0, 11.5);
-      doc.text(clean("Directeur : " + ([g(0,"Grade du directeur"), g(0,"Directeur")].filter(Boolean).join(" ") || "[À COMPLÉTER]")), X + W, dy, { align: "right" }); dy += 6;
-      if (g(0,"Codirecteur")) { doc.text(clean("Codirecteur : " + g(0,"Codirecteur")), X + W, dy, { align: "right" }); dy += 6; }
-      if (g(0,"Encadreur")) { doc.text(clean("Encadreur : " + g(0,"Encadreur")), X + W, dy, { align: "right" }); dy += 6; }
-      if (g(0,"Président du jury (facultatif)")) { doc.text(clean("Président du jury : " + g(0,"Président du jury (facultatif)")), X + W, dy, { align: "right" }); }
-      font(1, 12.5); doc.text(clean("ANNÉE ACADÉMIQUE " + (g(0,"Année académique") || "[À COMPLÉTER]")), cx, 272, { align: "center" });
-    } else {
-      font(1, 14); doc.text(clean((g(0,"Date prévue de soutenance") || "[MOIS ET ANNÉE]").toUpperCase()), cx, 268, { align: "center" });
-    }
+  const coverCount = 0;
+  let isFirstPdfPage = true;
+  const newTitledPage = (t, label = t) => {
+    if (isFirstPdfPage) isFirstPdfPage = false;
+    else doc.addPage();
+    y = 28; currentPageTitle = t.toUpperCase(); title(currentPageTitle, 14, true); toc.push([label, 0, doc.getNumberOfPages()]);
   };
-  drawCover(true); drawCover(false); const coverCount = 2;
-  const newTitledPage = (t, label = t) => { doc.addPage(); y = 28; currentPageTitle = t.toUpperCase(); title(currentPageTitle, 14, true); toc.push([label, 0, doc.getNumberOfPages()]); };
   let ch = 0, start = 0;
   S.slice(1).forEach((s, j) => {
-    const i = j + 1, f = s[1].map(v => v.replace("*","")).filter(n => fieldVal(i, n, d).trim());
+    const i = j + 1, f = s[1].map(v => v.replace("*","")).filter(n => fieldVal(i, n, d).trim() || (i === 1 && alwaysPrelimPage(n)));
     if (!f.length) return; const g = n => fieldVal(i, n, d).split(/\n+/).filter(Boolean);
     if (i === 1) { f.forEach(n => { newTitledPage(n); g(n).forEach(p => para(p)); }); return; }
     if (!start) start = doc.getNumberOfPages() + 1;
@@ -2710,8 +2778,9 @@ function pdf() {
   const per = 28, k = Math.ceil(toc.length / per);
   for (let i = 0; i < k; i++) doc.insertPage(coverCount + 1);
   for (let i = 0; i < k; i++) {
-    doc.setPage(coverCount + 1 + i); y = 28;
-    title(i === 0 ? "TABLE DES MATIÈRES" : "TABLE DES MATIÈRES (SUITE)", 14, true);
+    doc.setPage(coverCount + 1 + i); y = 26;
+    if (i === 0) { y = 28; title("TABLE DES MATIÈRES", 14, true); }
+    else addDot();
     toc.slice(i * per, (i + 1) * per).forEach(([t, l, p]) => {
       font(!l, 11.5);
       const disp = p >= start ? String(p - start + 1) : roman(p + k - coverCount);
@@ -2726,7 +2795,7 @@ function pdf() {
     doc.text(p < start + k ? roman(p - coverCount) : String(p - start - k + 1), 105, 13, { align: "center" });
   }
   file("memoire.pdf", doc.output("blob"));
-  const el = $("#msg"); if (el) { el.className = "status-msg ok"; el.textContent = `PDF généré : ${Math.max(0, total - start - k + 1)} page(s) de corps + garde, titre, table et préliminaires.`; }
+  const el = $("#msg"); if (el) { el.className = "status-msg ok"; el.textContent = `PDF généré : ${Math.max(0, total - start - k + 1)} page(s) de corps + table et préliminaires (sans page de garde).`; }
 }
 
 function word() {
@@ -2763,7 +2832,7 @@ function word() {
   const toc = [], pre = [], body = []; let ch = 0; const hang = `<w:ind w:left="720" w:hanging="720"/>`;
   const head = t => { body.push((body.length ? br : "") + H1(t)); toc.push([t.toUpperCase(), 0]); };
   S.slice(1).forEach((s, j) => {
-    const i = j + 1, f = s[1].map(v => v.replace("*","")).filter(n => g(i, n).trim());
+    const i = j + 1, f = s[1].map(v => v.replace("*","")).filter(n => g(i, n).trim() || (i === 1 && alwaysPrelimPage(n)));
     if (!f.length) return;
     if (i === 1) { f.forEach(n => { pre.push(br + H1(n) + txt(g(i, n))); toc.push([n.toUpperCase(), 0]); }); return; }
     if (i === 6) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); head(n === "Bibliographie" ? "Références bibliographiques" : n); body.push(ref ? txt(g(i, n), "left", hang) : txt(g(i, n))); }); return; }
@@ -2812,12 +2881,28 @@ async function file(filename, data) {
 
 async function generate(fmt = "word") {
   const el = $("#msg");
+  const curName = userName();
+  if (!curName) {
+    if (el) { el.className = "status-msg err"; el.textContent = "Renseignez d’abord votre « Nom complet » à l’étape Identité avant d’exporter."; el.scrollIntoView({ block: "center" }); }
+    toast("Renseignez votre Nom complet d’abord.");
+    return;
+  }
+  let okNow = !!(acc.ok && await approved(acc.ok));
   try {
     const ref = db.ref("demandes/" + auth.currentUser.uid), r = await ref.get();
-    if (!r.exists()) await ref.set({ tel: key.slice(8), nom: userName(), code: "" });
-    else if (r.val().code) { acc.ok = r.val().code; save(); }
+    if (!r.exists()) {
+      await ref.set({ tel: key.slice(8), nom: curName, code: "" });
+    } else if (normName(r.val().nom) !== normName(curName)) {
+      if (!okNow) {
+        acc.ok = ""; save();
+        await ref.set({ tel: key.slice(8), nom: curName, code: "" });
+      }
+    } else if (r.val().code) {
+      acc.ok = r.val().code; save();
+      okNow = await approved(acc.ok);
+    }
   } catch (e) {}
-  if (acc.ok && await approved(acc.ok)) {
+  if (okNow) {
     if (fmt === "pdf") return pdf();
     return word().then(b => file("memoire.docx", b)).catch(() => { if (el) { el.className = "status-msg err"; el.textContent = "Génération Word impossible."; } });
   }
@@ -2825,8 +2910,8 @@ async function generate(fmt = "word") {
   el.className = "";
   el.innerHTML = `<div class="card card-gold">
     <h2>Approbation requise pour l’export ${fmt === "pdf" ? "PDF" : "Word"}</h2>
-    <p style="font-size:.88em;margin:4px 0 8px">Contactez l’équipe pour recevoir votre code lié au numéro <b>${esc(key.slice(8))}</b>.</p>
-    ${link(wa(WA, `Bonjour l’équipe Hacken, je suis ${userName() || "un étudiant"}. Je demande l’approbation pour exporter mon mémoire (${fmt.toUpperCase()}). Numéro : ${key.slice(8)}`), "💬 Demander l’approbation sur WhatsApp")}
+    <p style="font-size:.88em;margin:4px 0 8px">L’approbation est liée au nom complet <b>${esc(curName)}</b> (numéro <b>${esc(key.slice(8))}</b>). Si le nom change, une nouvelle approbation est demandée.</p>
+    ${link(wa(WA, `Bonjour l’équipe Hacken, je suis ${curName}. Je demande l’approbation pour exporter mon mémoire (${fmt.toUpperCase()}). Nom : ${curName} | Numéro : ${key.slice(8)}`), "💬 Demander l’approbation sur WhatsApp")}
     <textarea id="code" placeholder="Collez ici votre code d’approbation" spellcheck="false" style="min-height:80px;margin-top:10px"></textarea>
     <button type="button" class="btn-primary" id="val">Valider le code</button>
     <div id="er" class="status-msg err"></div>
@@ -2834,8 +2919,8 @@ async function generate(fmt = "word") {
   el.scrollIntoView({ block: "center" });
   $("#val").onclick = async () => {
     const c = $("#code").value.trim();
-    if (!await approved(c)) { $("#er").textContent = "Code incorrect pour ce numéro."; return; }
-    acc.ok = c; save(); el.className = "status-msg ok"; el.textContent = "Approbation confirmée. Touchez de nouveau Word ou PDF."; toast("Compte approuvé !");
+    if (!await approved(c)) { $("#er").textContent = "Code incorrect pour ce nom complet et ce numéro."; return; }
+    acc.ok = c; save(); el.className = "status-msg ok"; el.textContent = "Approbation confirmée pour " + curName + ". Touchez de nouveau Word ou PDF."; toast("Compte approuvé !");
   };
 }
 
@@ -2867,10 +2952,16 @@ function admin() {
       if (!q.exists()) { r.innerHTML = `<p class="status-msg ok">Aucune demande en attente.</p>`; return; }
       r.innerHTML = "";
       q.forEach(doc => {
-        const x = doc.val(), b = document.createElement("button");
-        b.type = "button"; b.className = "btn-emerald"; b.textContent = `Approuver : ${x.nom || "Sans nom"} (${x.tel})`;
+        const x = doc.val(), nm = normName(x.nom), b = document.createElement("button");
+        b.type = "button"; b.className = "btn-emerald";
+        b.textContent = nm ? `Approuver : ${x.nom} (${x.tel})` : `Nom manquant (${x.tel})`;
+        if (!nm) b.disabled = true;
         b.onclick = async () => {
-          try { const sig = await crypto.subtle.sign(ALG, pk, enc(x.tel)); await doc.ref.update({ code: btoa(String.fromCharCode(...new Uint8Array(sig))) }); b.textContent = `✓ Approuvé : ${x.tel}`; b.disabled = true; }
+          try {
+            const sig = await crypto.subtle.sign(ALG, pk, enc(x.tel + ":" + nm));
+            await doc.ref.update({ code: btoa(String.fromCharCode(...new Uint8Array(sig))) });
+            b.textContent = `✓ Approuvé : ${x.nom} (${x.tel})`; b.disabled = true;
+          }
           catch (e) { b.textContent = "Échec — réessayez"; }
         };
         r.append(b);
