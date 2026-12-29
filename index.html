@@ -15,7 +15,7 @@ textarea{min-height:110px}button{margin-top:10px;cursor:pointer;border-color:var
 .row{display:flex;gap:8px}progress{width:100%}
 [hidden]{display:none!important}.q{width:34px;height:34px;padding:0;border-radius:50%}.card{border:1px solid var(--b);border-radius:12px;padding:16px;background:var(--c);text-align:center;margin-top:12px}.btn{display:block;text-align:center;margin-top:10px;padding:10px;border-radius:8px;background:#128c4a;color:#fff;text-decoration:none;font-weight:600}#ring{width:140px;height:140px;border-radius:50%;margin:auto;display:grid;place-items:center}#num{background:var(--c);width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font-size:1.6rem;font-weight:700}.pop{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:16px;z-index:9}.pop>div{background:var(--c);border-radius:12px;padding:16px;max-width:440px}button,.btn{border-radius:14px;padding:14px;border:1px solid var(--b);box-shadow:0 2px 8px #0002;font-weight:600;transition:transform .12s}
 button:active,.btn:active{transform:scale(.97)}
-#in,#go,#ia,#fill,#gen,#next,#see,.pop button{background:linear-gradient(135deg,#1668c7,#5b3fd1);color:#fff;border:0}
+#in,#go,#ia,#ai,#pdf,#fill,#gen,#next,#see,.pop button{background:linear-gradient(135deg,#1668c7,#5b3fd1);color:#fff;border:0}
 .btn{background:linear-gradient(135deg,#128c4a,#25b866)}
 [data-x],#out{color:#c0392b}
 button.q{padding:0;margin-top:6px;background:var(--a);color:var(--bg);border:0}
@@ -31,6 +31,7 @@ h1{font-weight:800;letter-spacing:-.02em}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 // COLLEZ ICI la configuration de votre projet Firebase
 const firebaseConfig={apiKey:"AIzaSyAMc4NOrt8gzo0uIDTCziC0wdJF1hxOtpk",authDomain:"assistant-hk.firebaseapp.com",databaseURL:"https://assistant-hk-default-rtdb.europe-west1.firebasedatabase.app",projectId:"assistant-hk",appId:"1:59890713964:web:843c120916d17698629f49"};
@@ -190,14 +191,45 @@ r.querySelectorAll('[data-s]').forEach(c=>c.onchange=()=>{const z=L[c.dataset.s]
 function assist(){const d=acc.d,i=d._i||{},F=[['x','Votre premier élément (avec son article : la gestion des carrières)'],['y','Ce qu’il influence (exemple : la motivation des agents)'],['o','Entreprise ou organisation étudiée'],['v','Ville'],['p','Période (exemple : 2023-2025)']];
 $('#app').innerHTML=`<h1>✨ Générer mes textes</h1><p>Seules les cases vides, ou générées et non modifiées, sont remplies. Relisez et vérifiez chaque hypothèse.</p>${F.map(([k,l])=>`<label>${l}<input id="f_${k}" value="${esc(i[k])}"></label>`).join('')}<button id="find">🔎 Chercher des sources</button><div id="src"></div><button id="go">Générer les textes</button><p id="am" role="status"></p><button id="hm">Retour au profil</button>`;
 $('#hm').onclick=home;$('#find').onclick=sources;$('#go').onclick=()=>{const a=F.map(([k])=>net($('#f_'+k).value));if(a.some(z=>!z))return $('#am').textContent='Remplissez les cinq cases.';d._i={x:a[0],y:a[1],o:a[2],v:a[3],p:a[4]};d._g=d._g||{};let n=0;[...textes(...a),...plus(...a)].forEach(([st,f,t])=>{const k=S[st][0]+f;if(!d[k]||d[k]===d._g[k]){d[k]=d._g[k]=vary(t);n++}});save();$('#am').textContent=`${n} parties rédigées. Ouvrez le formulaire pour les relire.`}}
+const RECAPTCHA="A_REMPLACER_CLE_RECAPTCHA";let model=null;
+async function ia(){if(model)return model;const v='https://www.gstatic.com/firebasejs/12.6.0/firebase-';const[A,C,G]=await Promise.all(['app','app-check','ai'].map(n=>import(v+n+'.js')));const app=A.initializeApp(firebaseConfig,'ia');C.initializeAppCheck(app,{provider:new C.ReCaptchaV3Provider(RECAPTCHA),isTokenAutoRefreshEnabled:true});return model=G.getGenerativeModel(G.getAI(app,{backend:new G.GoogleAIBackend()}),{model:'gemini-3.8-flash',generationConfig:{responseMimeType:'application/json'}})}
+async function redigerIA(){const d=acc.d,m=t=>$('#msg').textContent=t;if(!String(d['IdentitéSujet du mémoire']||'').trim())return m('Remplissez d’abord le sujet du mémoire.');
+const{_v,...rest}=d;d._v=[{t:new Date().toLocaleString('fr-FR')+' (avant IA)',s:JSON.stringify(rest)},...(_v||[])].slice(0,5);d._g=d._g||{};
+const infos=Object.entries(d).filter(([k,v])=>k[0]!='_'&&v&&!/Nom complet|Matricule|Adresse|Directeur|Remerciements|Dédicace/.test(k)).map(([k,v])=>`${k} : ${v}`).join('\n').slice(0,20000),stats=JSON.stringify(d._s||[]),src=JSON.stringify(d._src||[]),long=/Master/.test(d['IdentitéGrade préparé']||'')?'6 à 8':'4 à 6';let n=0;
+try{const g=await ia();for(const st of [2,3,4,5,6]){const todo=S[st][1].map(f=>f.replace('*','')).filter(f=>!['Bibliographie','Annexes'].includes(f)&&(String(d[S[st][0]+f]||'').length<600||d[S[st][0]+f]===d._g[S[st][0]+f]));if(!todo.length)continue;m(`L’IA rédige : ${S[st][0]}…`);
+const r=await g.generateContent(`Tu es un professeur d’université qui aide un étudiant de la RDC à rédiger son mémoire en français correct, clair et rigoureux.\nRègles : n’invente aucun chiffre, résultat, témoignage, auteur ni source ; utilise seulement les données et sources fournies ; si une information manque, écris [À COMPLÉTER : précision] ; conserve telles quelles les phrases déjà écrites par l’étudiant, sur leurs propres lignes, puis développe-les ; chaque partie compte ${long} paragraphes d’au moins 5 lignes ; sans Markdown.\nInformations :\n${infos}\nDonnées d’enquête : ${stats}\nSources (titres seulement) : ${src}\nPartie du mémoire : ${S[st][0]}\nRéponds en JSON, avec exactement ces clés et un texte pour chacune : ${JSON.stringify(todo)}`);
+const o=JSON.parse(r.response.text());todo.forEach(f=>{if(typeof o[f]=='string'){const k=S[st][0]+f;d[k]=d._g[k]=o[f];n++}});save()}
+m(`${n} parties rédigées par l’IA. Relisez tout avant de générer.`)}catch(e){save();m('IA indisponible (quota ou configuration). '+n+' parties enregistrées.')}}
+function aleatoire(){const d=acc.d,i=d._i;if(!i)return assist();d._g=d._g||{};let n=0;[...textes(i.x,i.y,i.o,i.v,i.p),...plus(i.x,i.y,i.o,i.v,i.p)].forEach(([st,f,t])=>{const k=S[st][0]+f;if(!d[k]||d[k]===d._g[k]){d[k]=d._g[k]=vary(t);n++}});save();$('#msg').textContent=`${n} parties reformulées.`}
+function pdf(){if(!window.jspdf)return $('#msg').textContent='Connexion Internet nécessaire pour le PDF.';const d=acc.d,doc=new jspdf.jsPDF(),W=155,X=30;let y=25,first=true;const toc=[];
+const clean=t=>String(t).replace(/[\u00a0\u202f]/g,' ').replace(/→/g,'->').replace(/[^\x20-\x7e\xa1-\xff’‘“”«»œŒ–—…€\n]/g,'');
+const font=(b,z)=>{doc.setFont('times',b?'bold':'normal');doc.setFontSize(z)};
+const room=h=>{if(y+h>272){doc.addPage();y=25}};
+const para=(t,just=true,ind=0)=>{font(0,12);const L=doc.splitTextToSize(clean(t),W-ind);L.forEach((l,i)=>{room(6.4);font(0,12);const w=l.split(' ');if(just&&i<L.length-1&&w.length>1){const gap=(W-ind-w.reduce((a,b)=>a+doc.getTextWidth(b),0))/(w.length-1);let x=X+ind;w.forEach(q=>{doc.text(q,x,y);x+=doc.getTextWidth(q)+gap})}else doc.text(l,X+ind,y);y+=6.4});y+=2};
+const title=(t,z,center)=>{font(1,z);const L=doc.splitTextToSize(clean(t),W);room(L.length*7+14);font(1,z);L.forEach(l=>{doc.text(l,center?X+W/2:X,y,{align:center?'center':'left'});y+=7});y+=4};
+const page=(t,label=t)=>{if(!first)doc.addPage();first=false;y=25;title(t.toUpperCase(),14,true);toc.push([label,0,doc.getNumberOfPages()])};
+let ch=0,start=0;
+S.slice(1).forEach((s,j)=>{const i=j+1,f=s[1].map(v=>v.replace('*','')).filter(n=>String(d[s[0]+n]||'').trim());if(!f.length)return;const g=n=>String(d[s[0]+n]).split(/\n+/);
+if(i==1){f.forEach(n=>{page(n);g(n).forEach(p=>para(p))});return}
+if(!start)start=doc.getNumberOfPages()+(first?0:1);
+if(i==6){f.forEach(n=>{const ref=n=='Bibliographie';page(ref?'Références bibliographiques':n);g(n).forEach(p=>para(p,!ref))});return}
+const chap=i>2;if(chap)ch++;page(chap?s[0].replace(/\d/,ch):s[0]);if(chap)para(annonce(f));
+f.forEach((n,k)=>{const t=(chap?ch+'.':'')+(k+1)+'. '+n;room(30);toc.push([t,1,doc.getNumberOfPages()]);title(t,12);g(n).forEach(p=>para(p))});if(chap)para(fin(ch))});
+if(!toc.length)return $('#msg').textContent='Remplissez d’abord des parties.';
+start=start||doc.getNumberOfPages()+1;const per=30,k=Math.ceil(toc.length/per);for(let i=0;i<k;i++)doc.insertPage(1);
+for(let i=0;i<k;i++){doc.setPage(i+1);y=25;title('TABLE DES MATIÈRES',14,true);toc.slice(i*per,(i+1)*per).forEach(([t,l,p])=>{font(!l,12);const n=p+k>=start+k?p-start+1:'';const lab=doc.splitTextToSize(clean(t),W-22-l*8)[0];doc.text(lab,X+l*8,y);doc.text(String(n||roman(p+k)),X+W,y,{align:'right'});y+=7.4})}
+const total=doc.getNumberOfPages();for(let p=1;p<=total;p++){doc.setPage(p);font(0,11);doc.text(p<start+k?roman(p):String(p-start-k+1),105,13,{align:'center'})}
+file('memoire.pdf',doc.output('blob'));const body=total-start-k+1;$('#msg').textContent=`PDF créé : ${body} pages hors préliminaires.`}
+const roman=n=>{let r='';for(const[v,t]of[[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']])while(n>=v){r+=t;n-=v}return r};
+const extraBtns='<button id="ai">🤖 Rédiger avec l’IA</button><button id="rnd">🎲 Génération aléatoire</button><button id="pdf">📕 Télécharger le PDF</button>';
 function home(){const d=acc.d,v=pct(d),all=S.flatMap(s=>s[1].map(x=>String(d[s[0]+x.replace('*','')]||'').trim())),w=all.join(' ').split(/\s+/).filter(Boolean).length;
-$('#app').innerHTML=`<h1>Mon profil</h1><div class="card"><h2>${esc(name()||'Nom à compléter')}</h2><div id="ring"><span id="num">0 %</span></div><p>Cases remplies : <b>${all.filter(Boolean).length}/${all.length}</b><br>Mots écrits : <b>${w}</b><br>Pages estimées : <b>${Math.ceil(w/300)}</b><br><small>Hors préliminaires : BAC3 25 à 40 pages, Master 2 40 à 60</small></p></div><button id="fill">📝 Remplir le formulaire</button><button id="ia">✨ Générer mes textes</button><button id="pr">📂 Mes projets</button>${help()}<button id="out">Se déconnecter</button>`;
+$('#app').innerHTML=`<h1>Mon profil</h1><div class="card"><h2>${esc(name()||'Nom à compléter')}</h2><div id="ring"><span id="num">0 %</span></div><p>Cases remplies : <b>${all.filter(Boolean).length}/${all.length}</b><br>Mots écrits : <b>${w}</b><br>Pages estimées : <b>${Math.ceil(w/300)}</b><br><small>Hors préliminaires : BAC3 25 à 40 pages, Master 2 40 à 60</small></p></div><button id="fill">📝 Remplir le formulaire</button><button id="ia">✨ Générer mes textes</button>${extraBtns}<div id="msg" role="status"></div><button id="pr">📂 Mes projets</button>${help()}<button id="out">Se déconnecter</button>`;
 let n=0;const t=setInterval(()=>{const r=$('#ring');if(!r)return clearInterval(t);r.style.background=`conic-gradient(var(--a) ${n}%,var(--b) 0)`;$('#num').textContent=n+' %';if(n++>=v)clearInterval(t)},20);
-$('#fill').onclick=()=>{step=0;form()};$('#pr').onclick=dash;$('#ia').onclick=assist;$('#out').onclick=login}
-async function generate(){try{const ref=db.ref('demandes/'+auth.currentUser.uid),r=await ref.get();if(!r.exists())await ref.set({tel:key.slice(8),nom:name(),code:''});else if(r.val().code){acc.ok=r.val().code;save()}}catch(e){}
-if(acc.ok&&await approved(acc.ok))return word().then(b=>file('memoire.docx',b)).catch(()=>$('#msg').textContent='Génération impossible : vérifiez la connexion.');
+$('#fill').onclick=()=>{step=0;form()};$('#pr').onclick=dash;$('#ia').onclick=assist;$('#ai').onclick=redigerIA;$('#rnd').onclick=aleatoire;$('#pdf').onclick=()=>generate('pdf');$('#out').onclick=login}
+async function generate(fmt){try{const ref=db.ref('demandes/'+auth.currentUser.uid),r=await ref.get();if(!r.exists())await ref.set({tel:key.slice(8),nom:name(),code:''});else if(r.val().code){acc.ok=r.val().code;save()}}catch(e){}
+if(acc.ok&&await approved(acc.ok))return fmt==='pdf'?pdf():word().then(b=>file('memoire.docx',b)).catch(()=>$('#msg').textContent='Génération impossible : vérifiez la connexion.');
 $('#msg').innerHTML=`<div class="card"><b>En attente d’approbation</b><p>Contactez l’équipe, puis collez le code reçu.</p>${link(wa(WA,`Bonjour l’équipe Hacken, je suis ${name()||'un étudiant'}. Je demande l’approbation pour générer mon mémoire. Numéro : ${key.slice(8)}`),'Contactez l’équipe (WhatsApp)')}<textarea id="code" placeholder="Code d’approbation" spellcheck="false"></textarea><button id="val">Valider le code</button><p id="er"></p></div>`;
-$('#msg').scrollIntoView({block:'center'});$('#val').onclick=async()=>{const c=$('#code').value.trim();if(!await approved(c))return $('#er').textContent='Code incorrect pour ce numéro.';acc.ok=c;save();$('#msg').textContent='Approuvé. Touchez « Générer le mémoire ».'}}
+$('#msg').scrollIntoView({block:'center'});$('#val').onclick=async()=>{const c=$('#code').value.trim();if(!await approved(c))return $('#er').textContent='Code incorrect pour ce numéro.';acc.ok=c;save();$('#msg').textContent='Approuvé. Touchez de nouveau le bouton Word ou PDF.'}}
 function admin(){let k='';try{k=localStorage.getItem('adm_key')||''}catch(e){}
 $('#app').innerHTML=`<h1>Espace admin</h1><label>Votre numéro<input id="n" type="tel"></label><label>Votre code<input id="p" type="password"></label><label>Clé secrète<textarea id="k" spellcheck="false">${esc(k)}</textarea></label><button id="see">Voir les demandes</button><div id="r"></div><button id="back">Retour</button>`;
 $('#back').onclick=login;
@@ -278,7 +310,7 @@ z.file('_rels/.rels',`${h}<Relationships xmlns="${pk}relationships"><Relationshi
 z.file('word/_rels/document.xml.rels',`${h}<Relationships xmlns="${pk}relationships"><Relationship Id="r1" Type="${od}styles" Target="styles.xml"/><Relationship Id="r2" Type="${od}header" Target="header1.xml"/></Relationships>`);
 z.file('word/header1.xml',`${h}<w:hdr ${ns}><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:hdr>`);
 z.file('word/styles.xml',`${h}<w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${sty('Heading1','heading 1',28,0)}${sty('Heading2','heading 2',24,1)}</w:styles>`);
-z.file('word/document.xml',`${h}<w:document ${ns}><w:body>${page(false)}${br}${page(true)}${cut('',false)}${P('TABLE DES MATIÈRES','','center',14)}${table}${pre.join('')}${cut('upperRoman',true)}${body.join('')}${sect('decimal',true)}</w:body></w:document>`);
+z.file('word/document.xml',`${h}<w:document ${ns}><w:body>${P('TABLE DES MATIÈRES','','center',14)}${table}${pre.join('')}${cut('upperRoman',true)}${body.join('')}${sect('decimal',true)}</w:body></w:document>`);
 return z.generateAsync({type:'blob'})}
 login();
 if(window.claude&&claude.use)claude.use('downloads').then(x=>dl=x);
