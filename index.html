@@ -364,6 +364,9 @@ const auth = firebase.auth(), db = firebase.database();
 const WA = "243971160692";
 const PUB = {"key_ops":["verify"],"ext":true,"kty":"EC","x":"neuL_D9tdxQ9LeSW9DmqUTngp4wGWpIjKq1y60ydtGw","y":"EPjHm9o1Wf5yETUEKCtdk424YKwmOIhonJjguchPnTA","crv":"P-256"};
 const EC = {name:"ECDSA",namedCurve:"P-256"}, ALG = {name:"ECDSA",hash:"SHA-256"};
+const DAY_MS = 86400000;
+const APPROVAL_TTL = 7 * DAY_MS;
+const PROJECT_TTL = 30 * DAY_MS;
 
 /* Utilitaires */
 const $ = s => document.querySelector(s);
@@ -876,14 +879,96 @@ const stepStats = (i, d = acc?.d || {}) => {
   const done = fs.filter(n => String(d[S[i][0] + n] || "").trim()).length;
   return { done, total: fs.length, pct: fs.length ? Math.round(100 * done / fs.length) : 0 };
 };
+const formatRemaining = ms => {
+  if (ms <= 0) return "expiré";
+  const d = Math.floor(ms / DAY_MS);
+  const h = Math.floor((ms % DAY_MS) / 3600000);
+  return d >= 1 ? `${d}j ${h}h` : `${Math.max(1, h)}h`;
+};
+const parseApprovalCode = code => {
+  const raw = String(code || "").trim();
+  const dot = raw.indexOf(".");
+  if (dot <= 0) return null;
+  const exp = Number(raw.slice(0, dot));
+  const sig = raw.slice(dot + 1).trim();
+  if (!Number.isFinite(exp) || exp <= 0 || !sig) return null;
+  return { exp, sig };
+};
+const projectIsEmpty = d => !d || !allKeys().some(k => String(d[k] || "").trim()) && !String(d.univ || "").trim();
+const pruneExpiredProjects = (obj, now = Date.now()) => {
+  if (!obj) return { removed: 0, allRemoved: false };
+  const fallbackAt = Number(obj.at || now);
+  if (!Array.isArray(obj.all) || !obj.all.length) obj.all = [obj.d || {}];
+  if (typeof obj.cur !== "number" || obj.cur < 0 || obj.cur >= obj.all.length) obj.cur = 0;
+  let removed = 0;
+  const kept = [];
+  let newCur = 0;
+  obj.all.forEach((p, idx) => {
+    const proj = p && typeof p === "object" ? p : {};
+    if (!proj._at) proj._at = fallbackAt;
+    const isExpired = !projectIsEmpty(proj) && (now - Number(proj._at)) >= PROJECT_TTL;
+    if (isExpired) {
+      removed++;
+    } else {
+      if (idx === obj.cur) newCur = kept.length;
+      kept.push(proj);
+    }
+  });
+  const allRemoved = kept.length === 0 || (removed > 0 && kept.every(projectIsEmpty));
+  if (!kept.length) {
+    obj.all = [{ _at: now }];
+    obj.cur = 0;
+    obj.d = obj.all[0];
+    obj.ok = "";
+  } else {
+    obj.all = kept;
+    obj.cur = Math.min(newCur, kept.length - 1);
+    obj.d = obj.all[obj.cur];
+  }
+  return { removed, allRemoved };
+};
 const push = () => {
   clearTimeout(timer); timer = null;
   const u = auth.currentUser;
-  if (u && acc && db) db.ref("users/" + u.uid).set({ data: JSON.stringify(acc), at: acc.at || 0 }).catch(() => {});
+  if (!u || !acc || !db) return;
+  const at = acc.at || Date.now();
+  const hasContent = (Array.isArray(acc.all) ? acc.all : [acc.d]).some(p => !projectIsEmpty(p));
+  if (!hasContent && acc._purged) {
+    db.ref("users/" + u.uid).remove().catch(() => {});
+    db.ref("projets/" + u.uid).remove().catch(() => {});
+    return;
+  }
+  if (key) acc.tel = key.slice(8);
+  db.ref("users/" + u.uid).set({ data: JSON.stringify(acc), at }).catch(() => {});
+  const list = (Array.isArray(acc.all) && acc.all.length ? acc.all : [acc.d]).filter(Boolean);
+  const summary = {
+    tel: key ? key.slice(8) : "",
+    nom: userName() || "",
+    univ: String((acc.d && acc.d.univ) || "").trim(),
+    sujet: fieldVal(0, "Sujet du mémoire", acc.d || {}).trim(),
+    pct: pct(acc.d || {}),
+    at: Number((acc.d && acc.d._at) || at),
+    projets: list.map(p => ({
+      nom: fieldVal(0, "Nom complet", p).trim(),
+      univ: String(p.univ || "").trim(),
+      sujet: fieldVal(0, "Sujet du mémoire", p).trim(),
+      pct: pct(p),
+      at: Number(p._at || at)
+    }))
+  };
+  db.ref("projets/" + u.uid).set(summary).catch(() => {});
 };
-const save = () => {
+const save = (touch = true) => {
   if (!acc) return false;
-  acc.at = Date.now();
+  const now = Date.now();
+  if (touch) {
+    acc.at = now;
+    if (acc.d && typeof acc.d === "object") acc.d._at = now;
+    acc._purged = false;
+  } else {
+    if (!acc.at) acc.at = now;
+    if (acc.d && typeof acc.d === "object" && !acc.d._at) acc.d._at = acc.at;
+  }
   if (Array.isArray(acc.all) && typeof acc.cur === "number") acc.all[acc.cur] = acc.d;
   clearTimeout(timer); timer = setTimeout(push, 1400);
   try { localStorage.setItem(key, JSON.stringify(acc)); return true; } catch (e) { return false; }
@@ -897,9 +982,15 @@ const snapshotVersion = (label = "") => {
 async function approved(code) {
   try {
     const nm = normName(userName());
-    if (!nm || !code) return false;
+    const parsed = parseApprovalCode(code);
+    if (!nm || !parsed) return false;
+    if (Date.now() > parsed.exp) return false;
     const k = await crypto.subtle.importKey("jwk", PUB, EC, false, ["verify"]);
-    return await crypto.subtle.verify(ALG, k, Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0)), enc(key.slice(8) + ":" + nm));
+    return await crypto.subtle.verify(
+      ALG, k,
+      Uint8Array.from(atob(parsed.sig), c => c.charCodeAt(0)),
+      enc(key.slice(8) + ":" + nm + ":" + parsed.exp)
+    );
   } catch (e) { return false; }
 }
 const helpBtn = () => link(wa(WA, `Bonjour l’équipe Hacken, je suis ${userName() || "un étudiant"} (numéro ${key ? key.slice(8) : ""}). J’ai besoin d’assistance sur mon mémoire.`), "💬 Contacter l’équipe (WhatsApp)");
@@ -917,7 +1008,7 @@ $("#navSettingsBtn").onclick = () => { if (acc) settingsView(); };
 
 function warn() {
   if (acc._welcomed) return;
-  acc._welcomed = true; save();
+  acc._welcomed = true; save(false);
   const o = document.createElement("div");
   o.className = "pop";
   o.innerHTML = `<div>
@@ -1771,7 +1862,15 @@ function login(mode = "in") {
       try { const r = await db.ref("users/" + c.user.uid).get(); if (r.exists()) remote = JSON.parse(r.val().data); } catch (e) { if (!local) throw e; }
       acc = remote && (!local || (remote.at || 0) >= (local.at || 0)) ? remote : (local || { d: {} });
       if (!acc.d) acc.d = {};
-      save(); step = 0; home(); warn();
+      const pruned = pruneExpiredProjects(acc);
+      if (pruned.removed > 0) {
+        acc._purged = pruned.allRemoved;
+        save(false); push();
+        toast(`${pruned.removed} projet(s) inactif(s) depuis 30j supprimé(s) automatiquement.`);
+      } else {
+        save(false);
+      }
+      step = 0; home(); warn();
     } catch (e) {
       m(e.code === "auth/email-already-in-use" ? "Ce numéro possède déjà un compte. Basculez sur « Se connecter »."
         : e.code === "auth/network-request-failed" ? "Pas de connexion Internet détectée."
@@ -2601,20 +2700,27 @@ function form() {
    ===================================================================== */
 function dash() {
   setView("dash");
+  const pruned = pruneExpiredProjects(acc);
+  if (pruned.removed > 0) {
+    acc._purged = pruned.allRemoved;
+    toast(`${pruned.removed} projet(s) inactif(s) depuis 30j supprimé(s) automatiquement.`);
+  }
   acc.all = acc.all || [acc.d];
   acc.cur = Math.min(acc.cur || 0, acc.all.length - 1);
-  acc.all[acc.cur] = acc.d; save();
+  acc.all[acc.cur] = acc.d; save(false);
+  if (pruned.removed > 0) push();
   $("#app").innerHTML = `
     <div class="page-head">
       <p class="page-kicker">Bibliothèque personnelle</p>
       <h1>${tr("projects")}</h1>
-      <p class="page-sub">${acc.all.length} projet(s) · ${acc.all.filter(d => pct(d) === 100).length} terminé(s)</p>
+      <p class="page-sub">${acc.all.length} projet(s) · ${acc.all.filter(d => pct(d) === 100).length} terminé(s) · Suppression auto après 30j sans modification</p>
     </div>
     ${acc.all.map((d, i) => {
       const p = pct(d), w = allKeys().reduce((s, k) => s + countWords(d[k]), 0);
+      const daysLeft = d._at ? Math.max(0, Math.ceil((PROJECT_TTL - (Date.now() - Number(d._at))) / DAY_MS)) : 30;
       return `<div class="card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-          <div><h2 style="font-size:1.05em;margin-bottom:4px">${esc(d["IdentitéSujet du mémoire"] || "Projet sans titre")}</h2><small>${p} % rempli · ${w.toLocaleString("fr-FR")} mots ${i === acc.cur ? "· <b>Actif</b>" : ""}</small></div>
+          <div><h2 style="font-size:1.05em;margin-bottom:4px">${esc(d["IdentitéSujet du mémoire"] || "Projet sans titre")}</h2><small>${p} % rempli · ${w.toLocaleString("fr-FR")} mots ${i === acc.cur ? "· <b>Actif</b>" : ""}${!projectIsEmpty(d) ? ` · Expire dans ${daysLeft}j sans modif.` : ""}</small></div>
           <span class="tag">${p} %</span>
         </div>
         <div class="pbar ${p === 100 ? "ok" : "gold"}" style="margin:10px 0 12px"><i style="width:${p}%"></i></div>
@@ -2627,15 +2733,15 @@ function dash() {
     }).join("")}
     <div class="row"><button type="button" class="btn-gold" id="newProj">+ Nouveau projet</button><button type="button" id="backHome">${tr("dashboard")}</button></div>`;
 
-  const open = i => { acc.cur = i; acc.d = acc.all[i]; step = 0; save(); home(); };
-  $$("[data-o]").forEach(b => b.onclick = () => open(+b.dataset.o));
-  $$("[data-c]").forEach(b => b.onclick = () => { acc.all.push(JSON.parse(JSON.stringify(acc.all[+b.dataset.c]))); save(); dash(); toast("Projet dupliqué."); });
+  const open = (i, touch = false) => { acc.cur = i; acc.d = acc.all[i]; step = 0; save(touch); home(); };
+  $$("[data-o]").forEach(b => b.onclick = () => open(+b.dataset.o, false));
+  $$("[data-c]").forEach(b => b.onclick = () => { const copy = JSON.parse(JSON.stringify(acc.all[+b.dataset.c])); copy._at = Date.now(); acc.all.push(copy); save(true); dash(); toast("Projet dupliqué."); });
   $$("[data-x]").forEach(b => b.onclick = () => {
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Confirmer ?"; return; }
-    const i = +b.dataset.x; acc.all.splice(i, 1); if (!acc.all.length) acc.all.push({});
-    if (i < acc.cur) acc.cur--; acc.cur = Math.max(0, Math.min(acc.cur, acc.all.length - 1)); acc.d = acc.all[acc.cur]; save(); dash();
+    const i = +b.dataset.x; acc.all.splice(i, 1); if (!acc.all.length) acc.all.push({ _at: Date.now() });
+    if (i < acc.cur) acc.cur--; acc.cur = Math.max(0, Math.min(acc.cur, acc.all.length - 1)); acc.d = acc.all[acc.cur]; save(true); dash();
   });
-  $("#newProj").onclick = () => { acc.all.push({}); open(acc.all.length - 1); };
+  $("#newProj").onclick = () => { acc.all.push({ _at: Date.now() }); open(acc.all.length - 1, true); };
   $("#backHome").onclick = home;
 }
 
@@ -2882,24 +2988,33 @@ async function file(filename, data) {
 async function generate(fmt = "word") {
   const el = $("#msg");
   const curName = userName();
+  const curTel = key ? key.slice(8) : "";
+  const curUniv = String((acc.d && acc.d.univ) || "").trim();
   if (!curName) {
     if (el) { el.className = "status-msg err"; el.textContent = "Renseignez d’abord votre « Nom complet » à l’étape Identité avant d’exporter."; el.scrollIntoView({ block: "center" }); }
     toast("Renseignez votre Nom complet d’abord.");
     return;
   }
+  const prevParsed = parseApprovalCode(acc.ok);
+  let wasExpired = !!(prevParsed && Date.now() > prevParsed.exp);
   let okNow = !!(acc.ok && await approved(acc.ok));
   try {
     const ref = db.ref("demandes/" + auth.currentUser.uid), r = await ref.get();
     if (!r.exists()) {
-      await ref.set({ tel: key.slice(8), nom: curName, code: "" });
-    } else if (normName(r.val().nom) !== normName(curName)) {
-      if (!okNow) {
-        acc.ok = ""; save();
-        await ref.set({ tel: key.slice(8), nom: curName, code: "" });
+      await ref.set({ tel: curTel, nom: curName, univ: curUniv, code: "", exp: 0, requestedAt: Date.now() });
+    } else {
+      const rv = r.val() || {};
+      const remoteParsed = parseApprovalCode(rv.code);
+      const remoteExpired = !!(remoteParsed && Date.now() > remoteParsed.exp);
+      if (remoteExpired) wasExpired = true;
+      const nameChanged = normName(rv.nom) !== normName(curName);
+      if (!nameChanged && rv.code && await approved(rv.code)) {
+        acc.ok = rv.code; save(false);
+        okNow = true;
+      } else if (!okNow) {
+        acc.ok = ""; save(false);
+        await ref.set({ tel: curTel, nom: curName, univ: curUniv, code: "", exp: 0, requestedAt: Date.now() });
       }
-    } else if (r.val().code) {
-      acc.ok = r.val().code; save();
-      okNow = await approved(acc.ok);
     }
   } catch (e) {}
   if (okNow) {
@@ -2910,8 +3025,9 @@ async function generate(fmt = "word") {
   el.className = "";
   el.innerHTML = `<div class="card card-gold">
     <h2>Approbation requise pour l’export ${fmt === "pdf" ? "PDF" : "Word"}</h2>
-    <p style="font-size:.88em;margin:4px 0 8px">L’approbation est liée au nom complet <b>${esc(curName)}</b> (numéro <b>${esc(key.slice(8))}</b>). Si le nom change, une nouvelle approbation est demandée.</p>
-    ${link(wa(WA, `Bonjour l’équipe Hacken, je suis ${curName}. Je demande l’approbation pour exporter mon mémoire (${fmt.toUpperCase()}). Nom : ${curName} | Numéro : ${key.slice(8)}`), "💬 Demander l’approbation sur WhatsApp")}
+    ${wasExpired ? `<p style="font-size:.88em;color:var(--danger);font-weight:600;margin:4px 0 6px">⚠ Votre précédente approbation a expiré (validité éphémère de 7 jours).</p>` : ""}
+    <p style="font-size:.88em;margin:4px 0 8px">L’approbation est liée au nom complet <b>${esc(curName)}</b> (numéro <b>${esc(curTel)}</b>) et est <b>valable 7 jours</b>. Si le nom change ou après 7 jours, une nouvelle approbation est demandée.</p>
+    ${link(wa(WA, `Bonjour l’équipe Hacken, je suis ${curName}. Je demande l’approbation (7 jours) pour exporter mon mémoire (${fmt.toUpperCase()}). Nom : ${curName} | Numéro : ${curTel}${curUniv ? ` | Université : ${curUniv}` : ""}`), "💬 Demander l’approbation sur WhatsApp")}
     <textarea id="code" placeholder="Collez ici votre code d’approbation" spellcheck="false" style="min-height:80px;margin-top:10px"></textarea>
     <button type="button" class="btn-primary" id="val">Valider le code</button>
     <div id="er" class="status-msg err"></div>
@@ -2919,8 +3035,15 @@ async function generate(fmt = "word") {
   el.scrollIntoView({ block: "center" });
   $("#val").onclick = async () => {
     const c = $("#code").value.trim();
+    const parsed = parseApprovalCode(c);
+    if (!parsed) { $("#er").textContent = "Format de code invalide ou ancien code expiré. Demandez un nouveau code."; return; }
+    if (Date.now() > parsed.exp) { $("#er").textContent = "Ce code a expiré (validité 7 jours dépassée)."; return; }
     if (!await approved(c)) { $("#er").textContent = "Code incorrect pour ce nom complet et ce numéro."; return; }
-    acc.ok = c; save(); el.className = "status-msg ok"; el.textContent = "Approbation confirmée pour " + curName + ". Touchez de nouveau Word ou PDF."; toast("Compte approuvé !");
+    acc.ok = c; save(false);
+    const left = formatRemaining(parsed.exp - Date.now());
+    el.className = "status-msg ok";
+    el.textContent = `Approbation confirmée pour ${curName} (expire dans ${left}). Touchez de nouveau Word ou PDF.`;
+    toast(`Compte approuvé (${left}) !`);
   };
 }
 
@@ -2929,44 +3052,287 @@ function admin() {
   $("#app").innerHTML = `
     <div class="page-head">
       <p class="page-kicker">Administration</p>
-      <h1>Espace d’approbation Hacken</h1>
-      <p class="page-sub">La clé privée n’est jamais enregistrée dans <code>localStorage</code>.</p>
+      <h1>Espace d’approbation &amp; suivi Hacken</h1>
+      <p class="page-sub">Approbations éphémères <b>7 jours</b> · Suppression auto des projets inactifs depuis <b>30 jours</b> · Clé privée en mémoire vive uniquement.</p>
     </div>
     <div class="card">
       <h2>Connexion administrateur</h2>
       <label for="n">Numéro administrateur</label><input id="n" type="tel">
       <label for="p">Mot de passe</label><input id="p" type="password">
-      <label for="k">Clé secrète JWK (mémoire vive uniquement)</label><textarea id="k" spellcheck="false" style="min-height:92px">${esc(adminPrivateKey)}</textarea>
-      <button type="button" class="btn-primary" id="see">Charger les demandes en attente</button>
+      <label for="k">Clé secrète JWK (requise pour approuver)</label><textarea id="k" spellcheck="false" style="min-height:92px">${esc(adminPrivateKey)}</textarea>
+      <button type="button" class="btn-primary" id="see">Charger les demandes &amp; tous les projets</button>
       <div id="r" style="margin-top:12px"></div>
     </div>
     <button type="button" class="btn-ghost" id="back">← Retour à la connexion</button>`;
   $("#back").onclick = () => login("in");
+
+  const copyCode = async txt => {
+    try { await navigator.clipboard.writeText(txt); toast("Code copié !"); }
+    catch (e) { toast("Copie manuelle : sélectionnez le code affiché."); }
+  };
+
   $("#see").onclick = async () => {
-    const r = $("#r"); r.innerHTML = `<p class="status-msg">Chargement…</p>`;
+    const r = $("#r"); r.innerHTML = `<p class="status-msg">Chargement des demandes et projets…</p>`;
+    let pk = null;
     try {
       await auth.signInWithEmailAndPassword(mail(normTel($("#n").value)), $("#p").value);
-      const raw = $("#k").value.trim(); adminPrivateKey = raw;
-      const pk = await crypto.subtle.importKey("jwk", JSON.parse(raw), EC, false, ["sign"]);
-      const q = await db.ref("demandes").orderByChild("code").equalTo("").get();
-      if (!q.exists()) { r.innerHTML = `<p class="status-msg ok">Aucune demande en attente.</p>`; return; }
-      r.innerHTML = "";
-      q.forEach(doc => {
-        const x = doc.val(), nm = normName(x.nom), b = document.createElement("button");
-        b.type = "button"; b.className = "btn-emerald";
-        b.textContent = nm ? `Approuver : ${x.nom} (${x.tel})` : `Nom manquant (${x.tel})`;
-        if (!nm) b.disabled = true;
-        b.onclick = async () => {
-          try {
-            const sig = await crypto.subtle.sign(ALG, pk, enc(x.tel + ":" + nm));
-            await doc.ref.update({ code: btoa(String.fromCharCode(...new Uint8Array(sig))) });
-            b.textContent = `✓ Approuvé : ${x.nom} (${x.tel})`; b.disabled = true;
+    } catch (e) {
+      r.innerHTML = `<p class="status-msg err">Connexion admin refusée : ${esc(e.code || e.message || "vérifiez numéro et mot de passe.")}</p>`;
+      return;
+    }
+    const rawKey = $("#k").value.trim();
+    adminPrivateKey = rawKey;
+    let keyErr = "";
+    if (rawKey) {
+      try { pk = await crypto.subtle.importKey("jwk", JSON.parse(rawKey), EC, false, ["sign"]); }
+      catch (e) { keyErr = "Clé JWK invalide (la signature des demandes sera désactivée jusqu’à correction)."; }
+    } else {
+      keyErr = "Clé JWK vide : vous pouvez consulter les projets, ajoutez la clé pour approuver.";
+    }
+
+    const now = Date.now();
+    const demandesMap = {};
+    const pending = [];
+    const activeApprovals = [];
+    let demErr = "";
+    let expiredCleaned = 0;
+
+    // 1. Chargement complet des demandes (sans orderByChild pour éviter les erreurs d'index Firebase)
+    try {
+      const q = await db.ref("demandes").get();
+      if (q.exists()) {
+        q.forEach(doc => {
+          const x = doc.val() || {};
+          const uid = doc.key;
+          demandesMap[uid] = x;
+          const parsed = parseApprovalCode(x.code);
+          const hasLegacy = !!(x.code && !parsed);
+          const isExpired = !!(parsed && now > parsed.exp);
+          if (x.code && (isExpired || hasLegacy)) {
+            expiredCleaned++;
+            doc.ref.update({ code: "", exp: 0 }).catch(() => {});
           }
-          catch (e) { b.textContent = "Échec — réessayez"; }
+          if (!x.code || isExpired || hasLegacy) {
+            pending.push({ ref: doc.ref, uid, x, status: isExpired ? "exp" : hasLegacy ? "old" : "wait" });
+          } else {
+            activeApprovals.push({ ref: doc.ref, uid, x, exp: parsed.exp });
+          }
+        });
+      }
+    } catch (e) {
+      demErr = `Erreur lecture « demandes » : ${e.code || e.message}`;
+    }
+
+    // 2. Chargement de tous les projets en cours + purge automatique 30 jours
+    const projetsMap = {};
+    const allProjects = [];
+    let projErr = "";
+    let purgedCount = 0;
+    let usedSource = "";
+
+    try {
+      const pSnap = await db.ref("projets").get();
+      if (pSnap.exists()) pSnap.forEach(d => { projetsMap[d.key] = d.val() || {}; });
+    } catch (e) {}
+
+    try {
+      const uSnap = await db.ref("users").get();
+      usedSource = "users";
+      if (uSnap.exists()) {
+        uSnap.forEach(uDoc => {
+          const val = uDoc.val() || {};
+          let obj = null;
+          try { obj = typeof val.data === "string" ? JSON.parse(val.data) : val.data; } catch (e) { return; }
+          if (!obj || typeof obj !== "object") return;
+          if (!obj.at && val.at) obj.at = Number(val.at);
+          const pr = pruneExpiredProjects(obj, now);
+          if (pr.removed > 0) {
+            purgedCount += pr.removed;
+            if (pr.allRemoved) {
+              uDoc.ref.remove().catch(() => {});
+              db.ref("projets/" + uDoc.key).remove().catch(() => {});
+              return;
+            } else {
+              uDoc.ref.update({ data: JSON.stringify(obj), at: obj.at || now }).catch(() => {});
+            }
+          }
+          const dem = demandesMap[uDoc.key] || {};
+          const sum = projetsMap[uDoc.key] || {};
+          const list = Array.isArray(obj.all) && obj.all.length ? obj.all : [obj.d || {}];
+          list.forEach(p => {
+            if (projectIsEmpty(p)) return;
+            const at = Number(p._at || obj.at || val.at || 0);
+            const tel = obj.tel || sum.tel || dem.tel || fieldVal(0, "Numéro de téléphone", p).trim() || "Non précisé";
+            allProjects.push({
+              uid: uDoc.key,
+              nom: fieldVal(0, "Nom complet", p).trim() || dem.nom || sum.nom || "Sans nom",
+              tel,
+              univ: String(p.univ || "").trim() || sum.univ || dem.univ || "Non renseignée",
+              sujet: fieldVal(0, "Sujet du mémoire", p).trim(),
+              pct: pct(p),
+              at
+            });
+          });
+        });
+      }
+    } catch (e) {
+      // Fallback sur le nœud miroir « projets » si les règles Firebase bloquent « users »
+      if (Object.keys(projetsMap).length) {
+        usedSource = "projets";
+        Object.entries(projetsMap).forEach(([uid, sum]) => {
+          const items = Array.isArray(sum.projets) && sum.projets.length ? sum.projets : [sum];
+          const kept = items.filter(p => {
+            const at = Number(p.at || sum.at || 0);
+            if (at && now - at >= PROJECT_TTL) { purgedCount++; return false; }
+            return !!(p.nom || p.univ || p.sujet || p.pct);
+          });
+          if (!kept.length && items.length) {
+            db.ref("projets/" + uid).remove().catch(() => {});
+            return;
+          }
+          kept.forEach(p => {
+            allProjects.push({
+              uid,
+              nom: p.nom || sum.nom || (demandesMap[uid] && demandesMap[uid].nom) || "Sans nom",
+              tel: sum.tel || (demandesMap[uid] && demandesMap[uid].tel) || "Non précisé",
+              univ: p.univ || sum.univ || (demandesMap[uid] && demandesMap[uid].univ) || "Non renseignée",
+              sujet: p.sujet || "",
+              pct: Number(p.pct || 0),
+              at: Number(p.at || sum.at || 0)
+            });
+          });
+        });
+      } else {
+        projErr = `Lecture « users » / « projets » bloquée par les règles Firebase (${e.code || e.message}). Ajoutez la lecture admin sur /users ou /projets.`;
+      }
+    }
+
+    // Tri : demandes récentes et projets récemment modifiés en premier
+    pending.sort((a, b) => Number(b.x.requestedAt || 0) - Number(a.x.requestedAt || 0));
+    activeApprovals.sort((a, b) => a.exp - b.exp);
+    allProjects.sort((a, b) => b.at - a.at);
+
+    r.innerHTML = `
+      ${keyErr ? `<p class="status-msg warn">${esc(keyErr)}</p>` : ""}
+      ${expiredCleaned ? `<p class="status-msg ok">${expiredCleaned} ancienne(s) approbation(s) expirée(s) ou obsolète(s) remise(s) en attente.</p>` : ""}
+      ${purgedCount ? `<p class="status-msg ok">${purgedCount} projet(s) inactif(s) depuis ≥ 30 jours supprimé(s) automatiquement.</p>` : ""}
+
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+        <h3>Demandes d’approbation en attente (${pending.length})</h3>
+        ${demErr ? `<p class="status-msg err">${esc(demErr)}</p>` : ""}
+        <div id="admPending"></div>
+      </div>
+
+      <div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--line)">
+        <h3>Approbations actives — valables 7j (${activeApprovals.length})</h3>
+        <div id="admActive"></div>
+      </div>
+
+      <div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--line)">
+        <h3>Tous les projets en cours (${allProjects.length})${usedSource ? ` <small style="display:inline;font-weight:400">· source : ${esc(usedSource)}</small>` : ""}</h3>
+        ${projErr ? `<p class="status-msg err">${esc(projErr)}</p>` : ""}
+        <input id="admSearch" placeholder="Rechercher par nom, numéro ou université…" style="margin:6px 0 8px">
+        <div id="admProjects"></div>
+      </div>`;
+
+    const pendBox = $("#admPending");
+    if (!pending.length) {
+      pendBox.innerHTML = `<p class="status-msg ok">Aucune demande en attente.</p>`;
+    } else {
+      pending.forEach(item => {
+        const { ref, x, status } = item;
+        const nm = normName(x.nom);
+        const card = document.createElement("div");
+        card.className = "src-item";
+        const tagLbl = status === "exp" ? "Expirée (> 7j)" : status === "old" ? "Ancien format" : "En attente";
+        const tagCls = status === "exp" ? "warn" : "crit";
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+            <strong>${esc(x.nom || "Nom manquant")}</strong>
+            <span class="badge ${tagCls}">${tagLbl}</span>
+          </div>
+          <small style="margin-top:2px">Numéro : <b>${esc(x.tel || "—")}</b>${x.univ ? ` · Université : <b>${esc(x.univ)}</b>` : ""}</small>
+          <div class="row" style="margin-top:6px">
+            <button type="button" class="btn-sm btn-emerald" ${(!nm || !pk) ? "disabled" : ""}>Approuver (7 jours)</button>
+          </div>
+          <div class="adm-code-out" style="margin-top:6px"></div>`;
+        const btn = card.querySelector("button");
+        const out = card.querySelector(".adm-code-out");
+        btn.onclick = async () => {
+          if (!pk || !nm) return;
+          btn.disabled = true; btn.textContent = "Signature…";
+          try {
+            const exp = Date.now() + APPROVAL_TTL;
+            const sig = await crypto.subtle.sign(ALG, pk, enc(x.tel + ":" + nm + ":" + exp));
+            const fullCode = `${exp}.${btoa(String.fromCharCode(...new Uint8Array(sig)))}`;
+            await ref.update({ code: fullCode, exp, approvedAt: Date.now() });
+            btn.textContent = `✓ Approuvé jusqu’au ${new Date(exp).toLocaleDateString("fr-FR")}`;
+            out.innerHTML = `<button type="button" class="btn-sm btn-ghost">Copier le code (7j)</button>`;
+            out.querySelector("button").onclick = () => copyCode(fullCode);
+            toast(`Approuvé pour 7 jours : ${x.nom}`);
+          } catch (e) {
+            btn.disabled = false; btn.textContent = "Réessayer";
+            out.innerHTML = `<small style="color:var(--danger)">Échec : ${esc(e.code || e.message)}</small>`;
+          }
         };
-        r.append(b);
+        pendBox.append(card);
       });
-    } catch (e) { r.innerHTML = `<p class="status-msg err">Accès refusé : vérifiez identifiants, clé JWK et droits Firebase.</p>`; }
+    }
+
+    const actBox = $("#admActive");
+    if (!activeApprovals.length) {
+      actBox.innerHTML = `<p class="field-hint">Aucune approbation active en cours.</p>`;
+    } else {
+      activeApprovals.forEach(item => {
+        const { ref, x, exp } = item;
+        const left = formatRemaining(exp - Date.now());
+        const card = document.createElement("div");
+        card.className = "src-item";
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+            <strong>${esc(x.nom || "Sans nom")}</strong>
+            <span class="badge ok">Expire dans ${esc(left)}</span>
+          </div>
+          <small style="margin-top:2px">Numéro : <b>${esc(x.tel || "—")}</b>${x.univ ? ` · Université : <b>${esc(x.univ)}</b>` : ""} · Fin : ${new Date(exp).toLocaleDateString("fr-FR")}</small>
+          <div class="row" style="margin-top:6px">
+            <button type="button" class="btn-sm btn-ghost" data-cp="1">Copier le code</button>
+            <button type="button" class="btn-sm btn-danger" data-rv="1">Révoquer</button>
+          </div>`;
+        card.querySelector("[data-cp]").onclick = () => copyCode(x.code);
+        const rv = card.querySelector("[data-rv]");
+        rv.onclick = async () => {
+          if (!rv.dataset.sure) { rv.dataset.sure = "1"; rv.textContent = "Confirmer ?"; return; }
+          try { await ref.update({ code: "", exp: 0 }); card.remove(); toast("Approbation révoquée."); }
+          catch (e) { toast("Impossible de révoquer."); }
+        };
+        actBox.append(card);
+      });
+    }
+
+    const projBox = $("#admProjects");
+    const renderProjects = (filter = "") => {
+      const q = normName(filter);
+      const list = q ? allProjects.filter(p => normName(`${p.nom} ${p.tel} ${p.univ} ${p.sujet}`).includes(q)) : allProjects;
+      if (!list.length) {
+        projBox.innerHTML = `<p class="field-hint">${allProjects.length ? "Aucun projet ne correspond à la recherche." : "Aucun projet en cours trouvé."}</p>`;
+        return;
+      }
+      projBox.innerHTML = list.map(p => {
+        const daysLeft = p.at ? Math.max(0, Math.ceil((PROJECT_TTL - (now - p.at)) / DAY_MS)) : 30;
+        const modDate = p.at ? new Date(p.at).toLocaleDateString("fr-FR") : "—";
+        return `<div class="src-item">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
+            <strong>${esc(p.nom)}</strong>
+            <span class="badge ${p.pct === 100 ? "ok" : "src-openalex"}">${p.pct} %</span>
+          </div>
+          <small style="margin-top:3px">Numéro : <b>${esc(p.tel)}</b> · Université : <b>${esc(p.univ)}</b></small>
+          ${p.sujet ? `<small style="margin-top:2px;color:var(--ink)">Sujet : ${esc(p.sujet)}</small>` : ""}
+          <small style="margin-top:2px">Dernière modif. : ${modDate} · Suppression auto dans <b>${daysLeft}j</b></small>
+        </div>`;
+      }).join("");
+    };
+    renderProjects();
+    $("#admSearch").oninput = e => renderProjects(e.target.value);
   };
 }
 
