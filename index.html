@@ -3401,7 +3401,7 @@ async function compter(){
   try{pdf();}finally{file=f0; if(el){el.innerHTML=h;el.className=c;}}
   if(!blob)return;
   pages=((await blob.text()).match(/\/Type \/Page\b/g)||[]).length;
-  const k=$$(".kpi")[2]; if(k){k.querySelector("strong").textContent=pages;k.querySelector("span").textContent="Pages du PDF (+2 de garde en Word)";}
+  const k=$$(".kpi")[2]; if(k){k.querySelector("strong").textContent=pages;k.querySelector("span").textContent="Pages du PDF";}
 }
 
 /* 4. Guide PDF */
@@ -3655,6 +3655,135 @@ admin=()=>{
 };
 const login2=login;
 login=m=>{document.body.classList.remove("am-cache");login2(m);};
+})();
+</script>
+<style>
+.pop.plein{padding:0;display:block;background:var(--bg)}.pop.plein>div{max-width:none;width:100%;height:100%;overflow:auto;border:0;border-radius:0;padding:max(16px,env(safe-area-inset-top)) 16px 40px}.pop.plein .in{max-width:700px;margin:auto}
+#cloche2{position:relative}#cloche2 i{position:absolute;top:6px;right:10px;width:11px;height:11px;border-radius:50%;background:#e02424}
+</style>
+<script>
+(()=>{
+const JOUR=DAY_MS, CINQ=300000, ADM="243971160692@hacken-memoire.app";
+const uid=()=>auth.currentUser.uid, lire=async p=>(await db.ref(p).get()).val();
+const contact=t=>link(wa(WA,t),"💬 Contacter le support");
+
+/* Connexion : +243, 9 chiffres, support, mot de passe oublié */
+const login3=login;
+login=m=>{login3(m);
+  const t=$("#tel"),go=$("#authGo"),f=go.onclick;
+  $('label[for=tel]').textContent="Numéro de téléphone";
+  const w=document.createElement("div");w.style.cssText="display:flex;gap:8px;align-items:center";t.before(w);w.innerHTML="<b>+243</b>";w.append(t);
+  t.placeholder="971160692";t.inputMode="numeric";
+  t.oninput=()=>{t.value=t.value.replace(/\D/g,"").replace(/^0+/,"").slice(0,9);};
+  w.insertAdjacentHTML("afterend","<small>⚠ Ne mettez pas le 0 : saisissez les 9 chiffres après +243.</small>");
+  const envoyer=async()=>{const n=t.value;if(n.length!==9)return toast("Saisissez exactement 9 chiffres, sans 0.");
+    t.value="243"+n;const p=f();t.value=n;await p;};
+  go.onclick=envoyer;$("#pin").onkeydown=e=>{if(e.key==="Enter")envoyer();};
+  $("#msg").insertAdjacentHTML("afterend",`<div class="row">${link(wa(WA,"Bonjour, j’ai oublié mon mot de passe Assistant Mémoire. Mon numéro : +243 "),"🔑 Mot de passe oublié","btn btn-sm btn-ghost")}${link(wa(WA,"Bonjour, j’ai besoin d’aide pour me connecter."),"💬 Support","btn btn-sm btn-ghost")}</div>`);
+};
+
+/* Nom obligatoire en majuscules (corrige aussi les projets sans nom) */
+function nommer(){
+  const k=S[0][0]+"Nom complet";
+  const appliquer=n=>{acc.nom=n;(acc.all||[acc.d]).concat(acc.d).forEach(p=>{p[k]=(p[k]||n).toUpperCase();});save(false);push();};
+  const n=acc.nom||userName();if(n){appliquer(n.toUpperCase());return;}
+  if($("#nomPop"))return;
+  const o=document.createElement("div");o.className="pop";o.id="nomPop";
+  o.innerHTML=`<div><h2>Votre nom complet</h2><p>Obligatoire pour continuer.</p><input id="nomV" style="text-transform:uppercase" placeholder="NOM POSTNOM PRÉNOM"><button type="button" class="btn-primary" id="nomOk">Enregistrer</button></div>`;
+  document.body.append(o);
+  $("#nomOk").onclick=()=>{const v=$("#nomV").value.trim().toUpperCase();if(v.split(/\s+/).length<2)return toast("Saisissez au moins deux noms.");appliquer(v);o.remove();home();};
+}
+
+/* Bannissement : 10 jours */
+async function banni(){
+  const at=await lire("bans/"+uid());if(!at)return;
+  const reste=Math.ceil((at+10*JOUR-Date.now())/JOUR);
+  if(reste<=0){const u=uid();localStorage.removeItem(key);clearTimeout(timer);acc=null;await db.ref("users/"+u).remove();await db.ref("projets/"+u).remove();}
+  const o=document.createElement("div");o.className="pop plein";
+  o.innerHTML=`<div><div class="in card card-danger"><h2>Projet suspendu</h2><p>${reste>0?`Veuillez contacter l’équipe avant ${reste} jour(s), sinon votre projet sera automatiquement supprimé.`:"Le délai est dépassé : votre projet a été supprimé."}</p>${contact("Bonjour, mon projet est suspendu. Numéro : "+auth.currentUser.email.split("@")[0])}</div></div>`;
+  document.body.append(o);
+}
+
+/* Messages : 24 h sans réaction, 5 min après réaction */
+const faits=()=>getJSON("am_fin")||{};
+const marquer=id=>{const f=faits();f[id]=f[id]||Date.now();setLS("am_fin",JSON.stringify(f));};
+let msgs=[];
+const visibles=()=>msgs.filter(m=>{const x=faits()[m.id];return x?Date.now()-x<CINQ:Date.now()-m.at<JOUR;});
+const point=()=>{const b=$("#cloche2");if(b)b.innerHTML="🔔 Notifications"+(visibles().some(m=>!faits()[m.id])?"<i></i>":"");};
+async function ouvrir(){
+  const o=document.createElement("div");o.className="pop plein";
+  o.innerHTML=`<div><div class="in"><button type="button" class="btn-sm" id="ret">← Retour</button><h1 style="margin:12px 0">Notifications</h1><div id="nl"></div></div></div>`;
+  document.body.append(o);o.querySelector("#ret").onclick=()=>{o.remove();point();};
+  const box=o.querySelector("#nl");
+  for(const m of visibles()){
+    let r=null;if(m.type!=="annonce")try{r=await lire(`reponses/${m.id}/${uid()}`);}catch(e){}
+    if(r&&Date.now()-r.at>CINQ){marquer(m.id);continue;}
+    const c=document.createElement("div");c.className="card";
+    c.innerHTML=`<span class="badge">${esc(m.type)}</span><h2>${esc(m.titre)}</h2><p style="white-space:pre-wrap">${esc(m.texte||"")}</p><small>${new Date(m.at).toLocaleString("fr-FR")}</small><div></div>`;box.append(c);
+    if(m.type==="annonce"){marquer(m.id);continue;}
+    const z=c.lastChild;if(r){z.textContent="✔ Réponse envoyée : "+r.v;continue;}
+    const env=async v=>{if(!v)return;try{await db.ref(`reponses/${m.id}/${uid()}`).set({v,nom:userName(),tel:key.slice(8),at:Date.now()});marquer(m.id);z.textContent="✔ Réponse envoyée : "+v;}catch(e){toast("Envoi impossible.");}};
+    if(m.type==="sondage")(m.options||[]).forEach(x=>{const b=document.createElement("button");b.type="button";b.textContent=x;b.onclick=()=>env(x);z.append(b);});
+    else{z.innerHTML='<textarea placeholder="Votre réponse"></textarea><button type="button" class="btn-emerald">Envoyer</button>';z.querySelector("button").onclick=()=>env(z.querySelector("textarea").value.trim());}
+  }
+  if(!box.children.length)box.innerHTML="<p>Aucune notification.</p>";
+}
+
+/* Encouragements */
+async function encourager(){
+  const v=pct();if(v<20)return;
+  const t=v===100?"🎉 Bravo, 100 % ! Relisez, puis exportez.":v>=90?"🔥 90 % : la fin est proche !":v>=50?"💪 La moitié est faite, continuez !":"👏 20 % : très bon départ !";
+  const f=await lire("parrainages/"+uid()),d=await lire("depenses/"+uid())||0;
+  const solde=Object.values(f||{}).filter(x=>x.pct>=20).length*20-d;
+  $(".page-head")?.insertAdjacentHTML("afterend",`<div class="card card-ok"><h2>${t}</h2><p>Export : remplissez votre nom, touchez Word ou PDF, demandez l’approbation, puis collez le code. Points : <b>${solde}</b>${solde<100?`, il en manque <b>${100-solde}</b> (partagez votre lien)`:", vous pouvez exporter"}.</p>${contact("Bonjour, j’ai besoin d’aide pour exporter mon mémoire.")}</div>`);
+}
+const home3=home;
+home=()=>{home3();nommer();banni().catch(()=>{});encourager().catch(()=>{});
+  const a=$("#cloche")||$("#notifBtn");if(a){const b=a.cloneNode();b.id="cloche2";b.onclick=ouvrir;a.replaceWith(b);point();}
+  db.ref("messages").on("value",s=>{msgs=Object.entries(s.val()||{}).map(([id,m])=>({id,...m})).sort((a,b)=>b.at-a.at);point();},()=>{});
+};
+
+/* Professeur : estimation */
+const prof0=profView;
+profView=()=>{prof0();$(".page-head").insertAdjacentHTML("beforeend",'<p class="field-hint">⚠ Ces cotes sont des estimations automatiques. Seul votre directeur ou le jury évalue le mémoire.</p>');};
+
+/* Sans pages de garde + choix de numérotation */
+const numeroter=()=>localStorage.getItem("am_num")!=="non";
+const prev0=previewView;
+previewView=()=>{prev0();$$(".paper-cover").forEach(e=>e.remove());
+  $(".page-head").insertAdjacentHTML("beforeend",`<label class="check-row"><input type="checkbox" id="num" ${numeroter()?"checked":""}><span>Numéroter les pages (Word et PDF)</span></label>`);
+  $("#num").onchange=e=>setLS("am_num",e.target.checked?"oui":"non");};
+const w0=word;
+word=async()=>{const z=await JSZip.loadAsync(await w0());let x=await z.file("word/document.xml").async("string");
+  const a=x.indexOf("<w:body>")+8,s=x.indexOf("<w:sectPr>",a),b=x.indexOf("</w:p>",s)+6;
+  if(s>0)x=x.slice(0,a)+x.slice(b);
+  if(!numeroter())x=x.replace(/<w:headerReference[^>]*\/>/g,"");
+  z.file("word/document.xml",x);return z.generateAsync({type:"blob"});};
+const p0=pdf;
+pdf=()=>{const J=window.jspdf?.jsPDF;if(!J||numeroter())return p0();
+  jspdf.jsPDF=function(o){const d=new J(o),t=d.text.bind(d);d.text=(s,x,y,...r)=>(x===105&&y===13)?d:t(s,x,y,...r);return d;};
+  try{p0();}finally{jspdf.jsPDF=J;}};
+
+/* ADM : bannir, renvoyer, effacer les réponses après 24 h */
+async function moderer(){
+  if(auth.currentUser?.email!==ADM)return;
+  const rep=await lire("reponses")||{};
+  for(const [m,g] of Object.entries(rep))for(const [u,r] of Object.entries(g))if(Date.now()-r.at>JOUR)await db.ref(`reponses/${m}/${u}`).remove();
+  const bans=await lire("bans")||{};
+  for(const [u,at] of Object.entries(bans))if(Date.now()-at>10*JOUR)for(const n of ["users","projets","bans"]){await db.ref(n+"/"+u).remove();if(n==="bans")delete bans[u];}
+  const pr=await lire("projets")||{};
+  $("#admBan")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admBan"><h2>Bannissement</h2>${Object.entries(pr).map(([u,p])=>`<div class="src-item">${esc(p.nom||"Sans nom")} · ${esc(p.tel||"")}${bans[u]?`<small>Suppression dans ${Math.ceil((bans[u]+10*JOUR-Date.now())/JOUR)} j</small>`:""}<button type="button" class="btn-sm ${bans[u]?"btn-emerald":"btn-danger"}" data-b="${esc(u)}">${bans[u]?"Annuler":"Bannir"}</button></div>`).join("")}</div>`);
+  $$("[data-b]").forEach(b=>b.onclick=async()=>{const u=b.dataset.b;if(!bans[u]&&!confirm("Bannir ce projet ?"))return;
+    try{await(bans[u]?db.ref("bans/"+u).remove():db.ref("bans/"+u).set(Date.now()));moderer();}catch(e){toast("Refusé : vérifiez les règles.");}});
+}
+const admin3=admin;
+admin=()=>{admin3();
+  const l=$("#msgL"),ajouter=()=>l.querySelectorAll("[data-m]").forEach(d=>{if(d.nextElementSibling?.dataset.re)return;
+    const b=document.createElement("button");b.type="button";b.className="btn-sm";b.dataset.re="1";b.textContent="🔁 Renvoyer";
+    b.onclick=()=>db.ref("messages/"+d.dataset.m).update({at:Date.now()}).then(()=>toast("Renvoyé."));d.after(b);});
+  if(l)new MutationObserver(ajouter).observe(l,{childList:true});
+  const see=$("#see").onclick;$("#see").onclick=async()=>{await see();await moderer();};};
 })();
 </script>
 </body>
