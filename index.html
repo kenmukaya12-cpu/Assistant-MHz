@@ -3551,7 +3551,7 @@ home=()=>{home1();suivre().catch(()=>{}).then(tableau).catch(()=>{});};
 /* Export : dérogation admin, sinon approbation + 100 points */
 const gen1=generate;
 let enCours=false;
-const sortir=async f=>{if(f==="pdf")pdf();else tu file("memoire.docx",await word());};
+const sortir=async f=>{if(f==="pdf")pdf();else await file("memoire.docx",await word());};
 const dire=m=>{const el=$("#msg");if(el){el.className="status-msg err";el.textContent=m;}toast(m);};
 generate=async fmt=>{
   if(enCours)return; enCours=true;
@@ -3586,6 +3586,75 @@ async function panneau(){
 }
 const admin1=admin;
 admin=()=>{admin1();const see=$("#see").onclick;$("#see").onclick=async()=>{await see();await panneau();};};
+})();
+</script>
+<style>
+#adm{font-size:10px!important;padding:2px 8px!important;min-height:0!important;opacity:.25!important}
+#cloche{position:relative}#cloche i{position:absolute;top:6px;right:10px;width:11px;height:11px;border-radius:50%;background:#e02424;border:2px solid var(--surface)}
+body.am-cache .topbar,body.am-cache #app>.page-head,body.am-cache #app>.card~.card,body.am-cache #app .card h2,body.am-cache #admPar{display:none!important}
+.msg{border-left:4px solid var(--navy)}.msg.sondage{border-left-color:var(--gold)}.msg.question{border-left-color:var(--emerald)}
+</style>
+<script>
+(()=>{
+const estAdm=()=>auth.currentUser?.email==="243971160692@hacken-memoire.app";
+const TYPES={annonce:"📢 Annonce",sondage:"📊 Sondage",question:"❓ Question"};
+let msgs=[];
+const lus=()=>getJSON("am_lus")||[];
+const point=()=>{const b=$("#cloche");if(b)b.innerHTML="🔔 Notifications"+(msgs.some(m=>!lus().includes(m.id))?"<i></i>":"");};
+const ecouter=()=>db.ref("messages").on("value",s=>{msgs=Object.entries(s.val()||{}).map(([id,m])=>({id,...m})).sort((a,b)=>b.at-a.at);point();},()=>{});
+const tete=m=>`<span class="badge">${TYPES[m.type]||""}</span><h3 style="margin:6px 0">${esc(m.titre)}</h3><p style="white-space:pre-wrap;margin:0">${esc(m.texte||"")}</p><small>${new Date(m.at).toLocaleString("fr-FR")}</small>`;
+
+async function ouvrir(){
+  const uid=auth.currentUser.uid, o=document.createElement("div");o.className="pop";
+  o.innerHTML=`<div style="max-height:85vh;overflow:auto"><h2>Notifications</h2><div id="liste"></div><button type="button" class="btn-primary" id="fermer">Fermer</button></div>`;
+  document.body.append(o);o.querySelector("#fermer").onclick=()=>o.remove();
+  setLS("am_lus",JSON.stringify(msgs.map(m=>m.id)));point();
+  const box=o.querySelector("#liste");if(!msgs.length)box.innerHTML="<p>Aucune notification.</p>";
+  for(const m of msgs){
+    const c=document.createElement("div");c.className="src-item msg "+m.type;c.innerHTML=tete(m)+"<div></div>";box.append(c);
+    if(m.type==="annonce")continue;
+    const z=c.lastChild, ref=db.ref(`reponses/${m.id}/${uid}`);
+    const fait=v=>{z.innerHTML=`<p><b>✔ Votre réponse :</b> ${esc(v)}</p>`;};
+    const envoyer=async v=>{if(!v)return toast("Écrivez ou choisissez une réponse.");
+      try{await ref.set({v,nom:userName()||"Sans nom",tel:key.slice(8),at:Date.now()});fait(v);}catch(e){toast("Envoi impossible.");}};
+    let deja;try{deja=(await ref.get()).val();}catch(e){}
+    if(deja){fait(deja.v);continue;}
+    if(m.type==="sondage"){(m.options||[]).forEach(op=>{const b=document.createElement("button");b.type="button";b.textContent=op;b.onclick=()=>envoyer(op);z.append(b);});}
+    else{z.innerHTML=`<textarea maxlength="1000" placeholder="Votre réponse"></textarea><button type="button" class="btn-emerald">Envoyer</button>`;z.querySelector("button").onclick=()=>envoyer(z.querySelector("textarea").value.trim());}
+  }
+}
+const home2=home;
+home=()=>{home2();const a=$("#notifBtn");if(!a)return;const b=a.cloneNode();b.id="cloche";b.onclick=ouvrir;a.replaceWith(b);point();ecouter();};
+
+async function gestion(){
+  const box=$("#msgL");if(!box||!estAdm())return;
+  const rep=(await db.ref("reponses").get()).val()||{};
+  box.innerHTML=msgs.map(m=>{const r=Object.values(rep[m.id]||{});
+    const stats=m.type==="sondage"?(m.options||[]).map(op=>{const n=r.filter(x=>x.v===op).length,p=r.length?Math.round(100*n/r.length):0;return `<small>${esc(op)} : ${n} (${p} %)</small><div class="pbar gold"><i style="width:${p}%"></i></div>`;}).join(""):"";
+    return `<div class="src-item msg ${esc(m.type)}">${tete(m)}${m.type==="annonce"?"":`${stats}<details><summary>${r.length} réponse(s)</summary>${r.map(x=>`<p><b>${esc(x.nom)}</b> (${esc(x.tel)}) : ${esc(x.v)}</p>`).join("")}</details>`}<button type="button" class="btn-sm btn-danger" data-m="${esc(m.id)}">Supprimer</button></div>`;}).join("");
+  $$("[data-m]").forEach(b=>b.onclick=async()=>{if(!confirm("Supprimer ?"))return;await db.ref("messages/"+b.dataset.m).remove();await db.ref("reponses/"+b.dataset.m).remove();gestion();});
+}
+const admin2=admin;
+admin=()=>{
+  admin2();document.body.classList.add("am-cache");
+  $("label[for=n]").textContent="Numéro";$("label[for=p]").textContent="Code";$("label[for=k]").textContent="Clé";
+  $("#see").textContent="Continuer";$("#back").textContent="← Retour";
+  $("#anGo")?.closest(".card").remove();
+  $("#back").insertAdjacentHTML("beforebegin",`<div class="card"><h2>Envoyer une notification</h2><select id="mT">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select><input id="mTi" placeholder="Titre" maxlength="100"><textarea id="mX" placeholder="Message ou question"></textarea><textarea id="mO" placeholder="Sondage : un choix par ligne" hidden></textarea><button type="button" class="btn-primary" id="mGo">Envoyer à tous</button><button type="button" id="mMaj">Actualiser les réponses</button><div id="msgL"></div></div>`);
+  $("#mT").onchange=e=>{$("#mO").hidden=e.target.value!=="sondage";};
+  $("#mMaj").onclick=gestion;
+  $("#mGo").onclick=async()=>{
+    const type=$("#mT").value,titre=$("#mTi").value.trim(),texte=$("#mX").value.trim(),options=$("#mO").value.split("\n").map(x=>x.trim()).filter(Boolean);
+    if(!titre||(type==="sondage"&&options.length<2))return toast("Ajoutez un titre (et 2 choix pour un sondage).");
+    try{await db.ref("messages").push({type,titre,texte,at:Date.now(),...(type==="sondage"?{options}:{})});$("#mTi").value=$("#mX").value=$("#mO").value="";toast("Envoyé.");await gestion();}catch(e){toast("Envoi refusé : vérifiez les règles.");}
+  };
+  const see=$("#see").onclick;
+  $("#see").onclick=async()=>{await see();
+    if(!estAdm()){$("#r").innerHTML='<p class="status-msg err">Accès refusé.</p>';return;}
+    document.body.classList.remove("am-cache");ecouter();setTimeout(()=>gestion().catch(()=>{}),800);};
+};
+const login2=login;
+login=m=>{document.body.classList.remove("am-cache");login2(m);};
 })();
 </script>
 </body>
