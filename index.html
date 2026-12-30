@@ -366,7 +366,7 @@ const PUB = {"key_ops":["verify"],"ext":true,"kty":"EC","x":"neuL_D9tdxQ9LeSW9Dm
 const EC = {name:"ECDSA",namedCurve:"P-256"}, ALG = {name:"ECDSA",hash:"SHA-256"};
 const DAY_MS = 86400000;
 const APPROVAL_TTL = 7 * DAY_MS;
-const PROJECT_TTL = 30 * DAY_MS;
+const PROJECT_TTL = 90 * DAY_MS;
 
 /* Utilitaires */
 const $ = s => document.querySelector(s);
@@ -3339,6 +3339,254 @@ function admin() {
 document.body.spellcheck = true;
 login("in");
 if (window.claude && claude.use) claude.use("downloads").then(x => { dl = x; });
+</script>
+<!-- am-ajouts -->
+<style>
+@media(min-width:900px){
+ main,.topbar-inner{max-width:1120px}
+ .grid-3 .action-tile,.action-tile{min-height:100px}
+ #app .step-list{display:grid;grid-template-columns:1fr 1fr}
+ #app textarea{min-height:200px}
+ .paper-wrap{max-width:800px;margin-inline:auto}
+}
+</style>
+<script>
+(()=>{
+const ADMIN="243971160692@hacken-memoire.app", SEMAINE=7*DAY_MS;
+const isAdmin=()=>auth.currentUser?.email===ADMIN;
+let annonces=[], pages=0;
+
+/* 1. 20 % et nom obligatoires */
+const gen0=generate;
+generate=async fmt=>{
+  if(!userName()||pct()<20){
+    const m=`Demande impossible : il faut votre nom complet et au moins 20 % de progression (actuel : ${pct()} %).`;
+    const el=$("#msg"); if(el){el.className="status-msg err";el.textContent=m;} toast(m); return;
+  }
+  const ref=db.ref("demandes/"+auth.currentUser.uid);
+  try{const v=(await ref.get()).val(); if(v&&!v.code&&Date.now()-v.requestedAt>SEMAINE){await ref.remove();toast("Ancienne demande expirée : nouvelle demande envoyée.");}}catch(e){}
+  return gen0(fmt);
+};
+
+/* 2. Pages réservées : 3 tableaux, 2 figures */
+const LISTES=[["Liste des tableaux",3,75],["Liste des figures",2,42]];
+const pdf0=pdf;
+pdf=()=>{
+  const d=acc.d, old={};
+  LISTES.forEach(([n,,lignes])=>{const k=S[1][0]+n; old[k]=d[k];
+    const t=String(d[k]||"").split(/\n+/).filter(Boolean);
+    d[k]=t.concat(Array(Math.max(1,lignes-t.length)).fill("\u00a0")).join("\n");});
+  try{pdf0();}finally{Object.assign(d,old);}
+};
+const word0=word;
+word=async()=>{
+  const z=await JSZip.loadAsync(await word0());
+  let x=await z.file("word/document.xml").async("string");
+  const br='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  LISTES.forEach(([n,p])=>{
+    let i=0; const t=">"+n.toUpperCase()+"</w:t></w:r></w:p>";
+    while((i=x.indexOf(t,i+1))>0){
+      if(x.slice(x.lastIndexOf("<w:p>",i),i).includes('"Heading1"')){x=x.slice(0,i+t.length)+br.repeat(p-1)+x.slice(i+t.length);break;}
+    }
+  });
+  z.file("word/document.xml",x);
+  return z.generateAsync({type:"blob"});
+};
+
+/* 3. Nombre de pages réel (calculé sur le PDF) */
+async function compter(){
+  if(!window.jspdf)return;
+  const f0=file; let blob=null; const el=$("#msg"), h=el?.innerHTML, c=el?.className;
+  file=(n,b)=>{blob=b;};
+  try{pdf();}finally{file=f0; if(el){el.innerHTML=h;el.className=c;}}
+  if(!blob)return;
+  pages=((await blob.text()).match(/\/Type \/Page\b/g)||[]).length;
+  const k=$$(".kpi")[2]; if(k){k.querySelector("strong").textContent=pages;k.querySelector("span").textContent="Pages du PDF (+2 de garde en Word)";}
+}
+
+/* 4. Guide PDF */
+function guide(){
+  const doc=new jspdf.jsPDF(); let y=18;
+  const p=(t,b,s=11)=>{doc.setFont("helvetica",b?"bold":"normal");doc.setFontSize(s);
+    doc.splitTextToSize(t,178).forEach(l=>{if(y>282){doc.addPage();y=18;}doc.text(l,16,y);y+=s*.5;});y+=2;};
+  p("Guide simple - Assistant Mémoire RDC",1,16);
+  ["1. Créez votre compte avec votre numéro et un mot de passe.",
+   "2. Remplir le mémoire : complétez les 7 étapes. L'enregistrement est automatique.",
+   "3. Générer & Sourcer : vérifiez le sujet, choisissez vos sources, puis générez.",
+   "4. Remplacez chaque [À COMPLÉTER] par vos vraies informations.",
+   "5. Export Word ou PDF : nom complet et 20 % minimum, puis demandez l'approbation (code valable 7 jours). Une demande sans réponse expire après 7 jours.",
+   "6. Un projet non modifié pendant 3 mois est supprimé."].forEach(t=>p(t));
+  p("Cases obligatoires et où trouver l'information",1,13);
+  [[0,"Nom complet","Sujet du mémoire","Directeur","Faculté","Département"],[1,"Déclaration d’originalité","Résumé"],
+   [2,"Contexte et pertinence de l’étude","Problématique","Hypothèses de recherche","Objectifs de recherche"],
+   [3,"Cadre conceptuel","Cadre théorique","Synthèse critique de la littérature"],
+   [4,"Terrain d’étude","Collecte des données","Traitement et analyse"],
+   [5,"Analyse descriptive","Résultats par question de recherche","Vérification des hypothèses"],
+   [6,"Conclusion générale","Bibliographie"]].forEach(([s,...f])=>{
+    p(S[s][0],1); f.forEach(n=>p(`- ${n} : ${G[n][0]}. Où : ${G[n][1]}.`,0,10));});
+  file("guide-assistant-memoire.pdf",doc.output("blob"));
+}
+
+/* 5. Tableau de bord : annonces, guide, alertes */
+const vu=()=>+localStorage.getItem("am_vu")||0;
+const badge=()=>{const b=$("#notifBtn"); if(b){const n=annonces.filter(a=>a.at>vu()).length;b.textContent="🔔 Notifications"+(n?` (${n})`:"");}};
+function voir(){
+  const o=document.createElement("div");o.className="pop";
+  o.innerHTML=`<div style="max-height:80vh;overflow:auto"><h2>Annonces</h2>${annonces.map(a=>`<div class="src-item"><b>${esc(a.titre)}</b><small>${new Date(a.at).toLocaleString("fr-FR")}</small><p style="white-space:pre-wrap">${esc(a.texte)}</p></div>`).join("")||"<p>Aucune annonce.</p>"}<button type="button" class="btn-primary">Fermer</button></div>`;
+  o.querySelector("button").onclick=()=>o.remove();document.body.append(o);
+  localStorage.setItem("am_vu",Date.now());badge();
+}
+const home0=home;
+home=()=>{
+  home0();
+  const left=acc.d._at?Math.ceil((PROJECT_TTL-(Date.now()-acc.d._at))/DAY_MS):90;
+  $(".page-head").insertAdjacentHTML("afterend",`<div class="row"><button type="button" id="notifBtn"></button><button type="button" id="guideBtn">📘 Guide (PDF)</button></div><p class="field-hint">⚠ Un projet non modifié pendant 3 mois est supprimé automatiquement. Il reste ${left} jour(s).</p>`);
+  $("#notifBtn").onclick=voir;$("#guideBtn").onclick=guide;badge();compter();
+  db.ref("rejets/"+auth.currentUser.uid).get().then(s=>{const t=s.val();
+    if(t&&t>+localStorage.getItem("am_rejet")){localStorage.setItem("am_rejet",t);alert("Votre demande d’approbation a été rejetée. Vérifiez votre mémoire puis refaites la demande.");}}).catch(()=>{});
+};
+
+/* 6. Espace ADM : annonces, rejet, expiration, progression */
+async function decorer(){
+  const [d,p]=await Promise.all([db.ref("demandes").get(),db.ref("projets").get()]);
+  const dem=Object.entries(d.val()||{}), pr=Object.values(p.val()||{});
+  $$("#admPending .src-item,#admActive .src-item").forEach(card=>{
+    const tel=card.querySelector("small b")?.textContent, hit=dem.find(([,v])=>v.tel===tel); if(!hit)return;
+    const [uid,v]=hit, attente=!!card.closest("#admPending");
+    if(attente&&Date.now()-v.requestedAt>SEMAINE){db.ref("demandes/"+uid).remove().catch(()=>{});card.remove();return;}
+    const n=pr.find(x=>x.tel===tel)?.pct||0;
+    card.insertAdjacentHTML("beforeend",`<small>Progression : <b>${n} %</b></small><div class="pbar gold"><i style="width:${n}%"></i></div>`);
+    if(!attente)return;
+    const b=document.createElement("button");b.type="button";b.className="btn-sm btn-danger";b.textContent="Rejeter";
+    b.onclick=async()=>{if(!confirm("Rejeter cette demande ?"))return;
+      try{await db.ref("rejets/"+uid).set(Date.now());await db.ref("demandes/"+uid).remove();card.remove();toast("Demande rejetée.");}catch(e){toast("Rejet impossible.");}};
+    card.querySelector(".row").append(b);
+  });
+}
+const admin0=admin;
+admin=()=>{
+  admin0();sessionStorage.setItem("am_admin","1");
+  $("#back").insertAdjacentHTML("beforebegin",`<div class="card"><h2>Envoyer une annonce</h2><input id="anT" placeholder="Titre" maxlength="100"><textarea id="anX" placeholder="Message" maxlength="2000"></textarea><button type="button" class="btn-primary" id="anGo">Envoyer à tous</button><div id="anL"></div></div>`);
+  liste();
+  $("#anGo").onclick=async()=>{
+    const titre=$("#anT").value.trim(),texte=$("#anX").value.trim();
+    if(!isAdmin()||!titre||!texte)return toast("Connectez-vous d’abord (Charger les demandes), puis saisissez titre et message.");
+    try{await db.ref("annonces").push({titre,texte,at:Date.now()});$("#anT").value=$("#anX").value="";toast("Annonce envoyée.");}catch(e){toast("Envoi refusé : vérifiez les règles.");}
+  };
+  const see0=$("#see").onclick;
+  $("#see").onclick=async()=>{
+    const s0=auth.signInWithEmailAndPassword;
+    if(isAdmin()&&!$("#p").value)auth.signInWithEmailAndPassword=async()=>{};
+    try{await see0();}finally{auth.signInWithEmailAndPassword=s0;}
+    if(isAdmin()){ecouter();await decorer();}
+  };
+};
+function liste(){
+  const el=$("#anL"); if(!el)return;
+  el.innerHTML=annonces.map(a=>`<div class="src-item">${esc(a.titre)} <button type="button" class="btn-sm btn-danger" data-an="${a.id}">Supprimer</button></div>`).join("");
+  $$("[data-an]").forEach(b=>b.onclick=()=>db.ref("annonces/"+b.dataset.an).remove());
+}
+function ecouter(){
+  const r=db.ref("annonces");r.off();
+  r.on("value",s=>{annonces=Object.entries(s.val()||{}).map(([id,v])=>({id,...v})).sort((a,b)=>b.at-a.at);badge();liste();},()=>{});
+}
+
+/* 7. Rester connecté après actualisation */
+const login0=login;
+login=m=>{sessionStorage.removeItem("am_admin");login0(m);};
+let premier=true;
+auth.onAuthStateChanged(async u=>{
+  const demarrage=premier;premier=false;
+  if(!u){return;}
+  ecouter();
+  if(!demarrage||acc||view!=="login")return;
+  if(u.email===ADMIN&&sessionStorage.getItem("am_admin")){admin();$("#see").click();return;}
+  key="memoire_"+u.email.split("@")[0];
+  const local=getJSON(key);let remote=null;
+  try{const v=(await db.ref("users/"+u.uid).get()).val();if(v)remote=JSON.parse(v.data);}catch(e){if(!local)return;}
+  acc=remote&&(!local||(remote.at||0)>=(local.at||0))?remote:(local||{d:{}});
+  acc.d=acc.d||{};pruneExpiredProjects(acc);save(false);home();
+});
+
+/* Anciens textes « 30 jours » */
+new MutationObserver(()=>{const w=document.createTreeWalker($("#app"),4);let n;
+  while(n=w.nextNode()){const t=n.nodeValue.replace(/30 ?j(ours)?\b/g,"3 mois");if(t!==n.nodeValue)n.nodeValue=t;}
+}).observe($("#app"),{childList:true,subtree:true});
+})();
+</script>
+<script>
+(()=>{
+const SEMAINE=7*DAY_MS, COUT=100, PAR=20;
+const REF=new URLSearchParams(location.search).get("ref");
+if(REF&&/^[A-Za-z0-9]{10,40}$/.test(REF))localStorage.setItem("am_ref",REF);
+const uid=()=>auth.currentUser.uid;
+const lire=async p=>(await db.ref(p).get()).val();
+const lien=()=>location.origin+location.pathname+"?ref="+uid();
+const points=f=>Object.values(f||{}).filter(x=>x.pct>=20).length*PAR;
+
+async function suivre(){
+  let p=await lire("filleuls/"+uid());
+  const r=localStorage.getItem("am_ref");
+  const nouveau=Date.now()-Date.parse(auth.currentUser.metadata.creationTime)<DAY_MS;
+  if(!p&&r&&r!==uid()&&nouveau){await db.ref("filleuls/"+uid()).set(r);p=r;}
+  if(p)await db.ref(`parrainages/${p}/${uid()}`).set({pct:pct(),at:Date.now()});
+}
+
+async function tableau(){
+  const [f,dep]=await Promise.all([lire("parrainages/"+uid()),lire("depenses/"+uid())]);
+  const l=Object.values(f||{}), gagne=points(f);
+  $("#parrain")?.remove();
+  $(".card-hero").insertAdjacentHTML("afterend",`<div class="card" id="parrain"><h2>🤝 Parrainage</h2>
+  <p>Solde : <b>${gagne-(dep||0)} points</b> (gagnés ${gagne}, utilisés ${dep||0}). 1 export = ${COUT} points.</p>
+  <table style="width:100%;text-align:left"><tr><th>Filleul</th><th>Progression</th><th>Points</th></tr>
+  ${l.map((x,i)=>`<tr><td>N° ${i+1}</td><td>${+x.pct||0} %</td><td>${x.pct>=20?PAR:0}</td></tr>`).join("")||'<tr><td colspan="3">Aucun filleul pour le moment.</td></tr>'}</table>
+  <input readonly value="${esc(lien())}" style="margin-top:8px">
+  <div class="row"><button type="button" id="copier">Copier le lien</button>${link(wa("",`Prépare ton mémoire avec Assistant Mémoire RDC : ${lien()}`),"Partager sur WhatsApp")}</div></div>`);
+  $("#copier").onclick=()=>navigator.clipboard.writeText(lien()).then(()=>toast("Lien copié."));
+}
+
+const home1=home;
+home=()=>{home1();suivre().catch(()=>{}).then(tableau).catch(()=>{});};
+
+/* Export : dérogation admin, sinon approbation + 100 points */
+const gen1=generate;
+let enCours=false;
+const sortir=async f=>{if(f==="pdf")pdf();else tu file("memoire.docx",await word());};
+const dire=m=>{const el=$("#msg");if(el){el.className="status-msg err";el.textContent=m;}toast(m);};
+generate=async fmt=>{
+  if(enCours)return; enCours=true;
+  try{
+    const t=await lire("derogations/"+uid());
+    if(t&&Date.now()-t<SEMAINE)return await sortir(fmt);
+    const code=(await lire("demandes/"+uid()))?.code||acc.ok;
+    if(!code||!await approved(code))return await gen1(fmt);
+    acc.ok=code;save(false);
+    const solde=points(await lire("parrainages/"+uid()))-(await lire("depenses/"+uid())||0);
+    if(solde<COUT)return dire(`Approuvé ✔ Il manque ${COUT-solde} points : partagez votre lien (tableau de bord) à des personnes qui atteignent 20 %.`);
+    if(!confirm(`Générer ce fichier coûte ${COUT} points. Continuer ?`))return;
+    const r=await db.ref("depenses/"+uid()).transaction(v=>(v||0)+COUT);
+    if(!r.committed)throw 0;
+    await sortir(fmt);
+  }catch(e){dire("Génération impossible : vérifiez votre connexion.");}
+  finally{enCours=false;}
+};
+
+/* Espace ADM : points de chacun et autorisation sans conditions */
+async function panneau(){
+  if(auth.currentUser?.email!=="243971160692@hacken-memoire.app")return;
+  const [pr,pa,de,dg]=await Promise.all(["projets","parrainages","depenses","derogations"].map(lire));
+  $("#admPar")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div id="admPar"><h3>Parrainage et autorisations</h3>${Object.entries(pr||{}).map(([id,p])=>{
+    const on=dg?.[id]&&Date.now()-dg[id]<SEMAINE;
+    return `<div class="src-item"><b>${esc(p.nom||"Sans nom")}</b> · ${esc(p.tel||"")}<small>Progression ${+p.pct||0} % · Points ${points(pa?.[id])-(de?.[id]||0)} · Filleuls ${Object.keys(pa?.[id]||{}).length}</small><button type="button" class="btn-sm ${on?"btn-danger":"btn-emerald"}" data-id="${esc(id)}" data-on="${on?1:""}">${on?"Retirer l’autorisation":"Autoriser sans conditions (7 j)"}</button></div>`;}).join("")}</div>`);
+  $$("#admPar [data-id]").forEach(b=>b.onclick=async()=>{
+    const ref=db.ref("derogations/"+b.dataset.id);
+    try{await (b.dataset.on?ref.remove():ref.set(Date.now()));panneau();}catch(e){toast("Refusé : vérifiez les règles.");}
+  });
+}
+const admin1=admin;
+admin=()=>{admin1();const see=$("#see").onclick;$("#see").onclick=async()=>{await see();await panneau();};};
+})();
 </script>
 </body>
 </html>
