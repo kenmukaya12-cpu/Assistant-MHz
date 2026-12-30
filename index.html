@@ -3786,5 +3786,69 @@ admin=()=>{admin3();
   const see=$("#see").onclick;$("#see").onclick=async()=>{await see();await moderer();};};
 })();
 </script>
+<script>
+(()=>{
+const SIX=183*DAY_MS, ADM="243971160692@hacken-memoire.app", K=()=>S[0][0]+"Nom complet";
+const lire=async p=>(await db.ref(p).get()).val();
+const popup=h=>{const o=document.createElement("div");o.className="pop";o.innerHTML=`<div>${h}<button type="button" class="btn-primary">Fermer</button></div>`;o.lastChild.lastChild.onclick=()=>o.remove();document.body.append(o);};
+
+/* Comptes : suppression (ADM ou 6 mois sans visite) */
+async function controler(){
+  const u=auth.currentUser,id=u.uid;
+  const [sup,vue]=await Promise.all([lire("supprimes/"+id),lire("vues/"+id)]);
+  if(sup||(vue&&Date.now()-vue.at>SIX)){
+    clearTimeout(timer);acc=null;localStorage.removeItem(key);
+    for(const n of ["users","projets","vues","supprimes"])await db.ref(n+"/"+id).remove().catch(()=>{});
+    await u.delete();login("up");popup("<h2>Compte supprimé</h2><p>Veuillez créer un nouveau compte.</p>");return;
+  }
+  let nom=await lire("noms/"+id);
+  if(!nom&&acc.nom){nom=acc.nom;await db.ref("noms/"+id).set(nom);}
+  if(nom){acc.nom=nom;(acc.all||[]).concat(acc.d).forEach(p=>p[K()]=nom);save(false);push();}
+  await db.ref("vues/"+id).set({at:Date.now(),tel:key.slice(8),nom:nom||""});
+  canevas();
+}
+/* Canevas de l’université */
+async function canevas(){
+  $("#canevas")?.remove();const u=acc?.d?.univ;if(!u)return;
+  const c=await lire("canevas/"+slug(u));
+  if((view==="home"||view==="form")&&acc.d.univ===u){$("#canevas")?.remove();
+    $(".page-head").insertAdjacentHTML("afterend",`<details class="panel" id="canevas"><summary>📐 Canevas : ${esc(u)}</summary><div class="panel-body"><p style="white-space:pre-wrap">${c?esc(c.texte):"Canevas officiel pas encore ajouté. Demandez-le à votre faculté ou contactez le support."}</p></div></details>`);}
+}
+const home4=home;
+home=()=>{home4();
+  $(".page-head").insertAdjacentHTML("afterend",'<button type="button" class="btn-gold" id="expert">⭐ Faire vérifier mon mémoire par un expert (Premium)</button>');
+  $("#expert").onclick=()=>popup(`<h2>Option Premium : 10 $</h2><p>Un expert vérifie votre mémoire. Contactez l’équipe pour l’activer.</p>${link(wa(WA,"Bonjour, je veux la vérification premium (10 $) de mon mémoire."),"💬 Contacter l’équipe")}`);
+  controler().catch(()=>{});};
+/* Nom non modifiable */
+new MutationObserver(()=>{const p=$("#nomPop>div");if(p&&!$("#nomAvis"))p.querySelector("button").insertAdjacentHTML("beforebegin",'<p class="status-msg err" id="nomAvis">⚠ Vérifiez bien : le nom ne pourra plus être modifié, sauf en contactant le support.</p>');}).observe(document.body,{childList:true});
+const form4=form;
+form=()=>{form4();const i=$(`[data-k="${K()}"]`);
+  if(i&&acc.nom){i.value=acc.nom;i.readOnly=true;i.insertAdjacentHTML("afterend","<small>🔒 Pour corriger votre nom, contactez le support.</small>");}
+  const u=$("#univ");if(u)u.onchange=canevas;canevas().catch(()=>{});};
+
+/* ADM : actualisation, comptes, canevas */
+async function comptes(){
+  if(auth.currentUser?.email!==ADM)return;
+  const [v,p,n,sup]=await Promise.all(["vues","projets","noms","supprimes"].map(lire));
+  const supprimer=async id=>{await db.ref("supprimes/"+id).set(Date.now());for(const x of ["users","projets","demandes"])await db.ref(x+"/"+id).remove();};
+  for(const [id,x] of Object.entries(v||{}))if(Date.now()-x.at>SIX&&!sup?.[id])await supprimer(id);
+  const ids=Object.keys({...p,...v});
+  $("#admComptes")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admComptes"><h2>Comptes (${ids.length})</h2>${ids.map(id=>`<div class="src-item"><b>${esc(n?.[id]||v?.[id]?.nom||p?.[id]?.nom||"Sans nom")}</b> · ${esc(v?.[id]?.tel||p?.[id]?.tel||"")}<small>${v?.[id]?"Dernière visite : "+new Date(v[id].at).toLocaleDateString("fr-FR"):"Pas encore de visite enregistrée"}${sup?.[id]?" · Supprimé":""}</small><button type="button" class="btn-sm btn-ghost" data-ren="${esc(id)}">Modifier le nom</button> <button type="button" class="btn-sm btn-danger" data-sup="${esc(id)}">Supprimer le compte</button></div>`).join("")}</div>
+  <div class="card" id="admCan"><h2>Canevas par université</h2><input id="cU" list="cL" placeholder="Université"><datalist id="cL">${Object.values(U).flat().map(x=>`<option value="${esc(x)}">`).join("")}</datalist><textarea id="cT" placeholder="Collez ici le canevas officiel"></textarea><button type="button" class="btn-primary" id="cGo">Enregistrer</button></div>`);
+  $("#cU").onchange=async()=>{$("#cT").value=(await lire("canevas/"+slug($("#cU").value)))?.texte||"";};
+  $("#cGo").onclick=async()=>{const u=$("#cU").value.trim(),t=$("#cT").value.trim();if(!u||!t)return toast("Université et canevas requis.");
+    await db.ref("canevas/"+slug(u)).set({univ:u,texte:t});toast("Canevas enregistré.");};
+  $$("[data-sup]").forEach(b=>b.onclick=async()=>{if(!confirm("Supprimer définitivement ce compte et ses projets ?"))return;await supprimer(b.dataset.sup);comptes();});
+  $$("[data-ren]").forEach(b=>b.onclick=async()=>{const x=prompt("Nouveau nom complet");if(!x?.trim())return;await db.ref("noms/"+b.dataset.ren).set(x.trim().toUpperCase());toast("Nom modifié : appliqué à sa prochaine visite.");comptes();});
+}
+const admin4=admin;
+admin=()=>{$("#admCan")?.remove();admin4();const see=$("#see").onclick;
+  $("#see").onclick=async()=>{$("#admCan")?.remove();await see();
+    if(auth.currentUser?.email!==ADM)return;
+    if(!$("#maj")){$("#r").insertAdjacentHTML("beforebegin",'<button type="button" class="btn-emerald" id="maj">🔄 Actualiser tout</button>');$("#maj").onclick=async()=>{await $("#see").onclick();toast("Informations actualisées.");};}
+    await comptes();};};
+})();
+</script>
 </body>
 </html>
