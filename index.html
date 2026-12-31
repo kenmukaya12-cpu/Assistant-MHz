@@ -1197,7 +1197,7 @@ function auditMemoire(d = acc?.d || {}) {
     [3,"Cadre conceptuel"],[3,"Cadre théorique"],[3,"Synthèse critique de la littérature"],
     [4,"Terrain d’étude"],[4,"Collecte des données"],[4,"Traitement et analyse"],
     [5,"Analyse descriptive"],[5,"Résultats par question de recherche"],[5,"Vérification des hypothèses"],
-    [6,"Conclusion générale"],[6,"Bibliographie"]
+    [S.length - 1,"Conclusion générale"],[S.length - 1,"Bibliographie"]
   ];
   const coreMissing = coreReq.filter(([s, n]) => !fieldVal(s, n, d).trim());
   const pStruct = Math.round(25 * ((coreReq.length - coreMissing.length) / coreReq.length));
@@ -1236,7 +1236,7 @@ function auditMemoire(d = acc?.d || {}) {
   else if (obj.trim()) pushTip("warn", "Cohérence", "Verbes d’action recommandés dans les objectifs", "Ex. : analyser, décrire, évaluer, identifier, vérifier.", 2);
   const infoS = parseSujet(sujet, d);
   const keyTerm = (infoS.x || "").split(/\s+/).find(w => w.length > 5) || "";
-  if (keyTerm && (fieldVal(1,"Résumé",d).toLowerCase().includes(keyTerm.toLowerCase()) || fieldVal(6,"Conclusion générale",d).toLowerCase().includes(keyTerm.toLowerCase()))) pCoh += 5;
+  if (keyTerm && (fieldVal(1,"Résumé",d).toLowerCase().includes(keyTerm.toLowerCase()) || fieldVal(S.length - 1,"Conclusion générale",d).toLowerCase().includes(keyTerm.toLowerCase()))) pCoh += 5;
   else if (sujet && fieldVal(1,"Résumé",d)) pushTip("warn", "Cohérence", "Reprenez le concept central dans le résumé et la conclusion", `Le terme « ${keyTerm} » devrait apparaître dans le résumé et la conclusion.`, 1);
 
   // 4. Sources & Terrain (15 pts)
@@ -1796,7 +1796,7 @@ function renderSavedSources() {
   };
   const pb = $("#pushBibBtn");
   if (pb) pb.onclick = () => {
-    acc.d[S[6][0] + "Bibliographie"] = list.slice().sort((a,b) => String(a.a).localeCompare(String(b.a),"fr")).map((z, i) => formatRef(z, i, prefs.bibNorm)).join("\n");
+    acc.d[S[S.length - 1][0] + "Bibliographie"] = list.slice().sort((a,b) => String(a.a).localeCompare(String(b.a),"fr")).map((z, i) => formatRef(z, i, prefs.bibNorm)).join("\n");
     save(); toast("Bibliographie mise à jour dans Fin du mémoire !");
   };
 }
@@ -2488,7 +2488,7 @@ function form() {
     <span>Afficher aussi les rubriques avancées du canevas (abstract, cadre juridique, glossaire, plan d’action…)</span>
   </label>`;
 
-  if (step === 5) {
+  if (step === S.length - 2) {
     h += `<div class="card">
       <h2>Outil statistique d’enquête</h2>
       <p class="field-hint">Calcule automatiquement effectifs, pourcentages, réponse majoritaire (mode) et phrase prête pour l’analyse descriptive.</p>
@@ -2592,13 +2592,13 @@ function form() {
     $("#univ").oninput = e => put("univ", e.target.value);
   }
 
-  if (step === 5) {
+  if (step === S.length - 2) {
     $("#sadd").onclick = () => {
       const q = $("#sq").value.trim(), raw = $("#sa").value.split(/\r?\n/).map(x => x.trim().toLowerCase()).filter(Boolean);
       if (!q || !raw.length) return toast("Saisissez la question et au moins une réponse.");
       const c = {}; raw.forEach(x => { c[x] = (c[x] || 0) + 1; });
       const entries = Object.entries(c).sort((a, b) => b[1] - a[1]);
-      const k = S[5][0] + "Analyse descriptive";
+      const k = S[S.length - 2][0] + "Analyse descriptive";
       const txt = `Question : « ${q} » (${raw.length} réponse${raw.length > 1 ? "s" : ""})\n` +
         entries.map(([x, n]) => `- ${x} : ${n} (${(100 * n / raw.length).toFixed(1).replace(".", ",")} %)`).join("\n") +
         `\nTendance majoritaire : « ${entries[0][0]} » (${(100 * entries[0][1] / raw.length).toFixed(1).replace(".", ",")} %).`;
@@ -2667,7 +2667,7 @@ function form() {
   };
 
   $("#chk").onclick = () => {
-    const req = [[0,"Nom complet"],[0,"Sujet du mémoire"],[0,"Directeur"],[1,"Déclaration d’originalité"],[2,"Problématique"],[2,"Hypothèses de recherche"],[2,"Objectifs de recherche"],[5,"Résultats par question de recherche"],[6,"Conclusion générale"],[6,"Bibliographie"]];
+    const req = [[0,"Nom complet"],[0,"Sujet du mémoire"],[0,"Directeur"],[1,"Déclaration d’originalité"],[2,"Problématique"],[2,"Hypothèses de recherche"],[2,"Objectifs de recherche"],[5,"Résultats par question de recherche"],[S.length - 1,"Conclusion générale"],[S.length - 1,"Bibliographie"]];
     const miss = req.filter(([s, n]) => !fieldVal(s, n, d).trim()).map(x => x[1]);
     const todos = allKeys().filter(k => String(d[k] || "").includes("[À COMPLÉTER")).length;
     if (todos) miss.push(`${todos} rubrique(s) avec [À COMPLÉTER]`);
@@ -2755,7 +2755,7 @@ const roman = n => { let r = ""; for (const [v, t] of [[50,"L"],[40,"XL"],[10,"X
 
 function resume() {
   const out = [];
-  [[0,"Sujet du mémoire",["Ce mémoire porte sur","Notre recherche s’intéresse à"]],[2,"Problématique",["La préoccupation centrale est"]],[2,"Hypothèses de recherche",["Les hypothèses avancées sont"]],[2,"Objectifs de recherche",["Les objectifs poursuivis sont"]],[5,"Résultats par question de recherche",["Les résultats montrent"]],[5,"Recommandations",["Il est recommandé"]],[6,"Conclusion générale",["En conclusion"]]].forEach(([s, n, l]) => {
+  [[0,"Sujet du mémoire",["Ce mémoire porte sur","Notre recherche s’intéresse à"]],[2,"Problématique",["La préoccupation centrale est"]],[2,"Hypothèses de recherche",["Les hypothèses avancées sont"]],[2,"Objectifs de recherche",["Les objectifs poursuivis sont"]],[5,"Résultats par question de recherche",["Les résultats montrent"]],[5,"Recommandations",["Il est recommandé"]],[S.length - 1,"Conclusion générale",["En conclusion"]]].forEach(([s, n, l]) => {
     const v = fieldVal(s, n);
     if (v.trim()) out.push(`<p style="margin:6px 0"><b>${pick(l)} :</b> ${esc((v.match(/[^.!?]+[.!?]*/g) || [v]).slice(0, 2).join("").trim())}</p>`);
   });
@@ -2796,9 +2796,9 @@ function previewView() {
     const i = j + 1, fs = s[1].map(v => v.replace("*","")).filter(n => g(i, n) || (i === 1 && alwaysPrelimPage(n)));
     if (!fs.length) return;
     if (i === 1) { fs.forEach(n => { tocItems.push([n, 0]); sections.push({ title: n.toUpperCase(), html: g(i, n) ? g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join("") : "" }); }); return; }
-    if (i === 6) { fs.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); const t = n === "Bibliographie" ? "RÉFÉRENCES BIBLIOGRAPHIQUES" : n.toUpperCase(); tocItems.push([t, 0]); sections.push({ title: t, html: g(i, n).split(/\n+/).map(p => `<p class="${ref ? "paper-ref" : "paper-p"}">${highlightTodo(p)}</p>`).join("") }); }); return; }
+    if (i === S.length - 1) { fs.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); const t = n === "Bibliographie" ? "RÉFÉRENCES BIBLIOGRAPHIQUES" : n.toUpperCase(); tocItems.push([t, 0]); sections.push({ title: t, html: g(i, n).split(/\n+/).map(p => `<p class="${ref ? "paper-ref" : "paper-p"}">${highlightTodo(p)}</p>`).join("") }); }); return; }
     const isChap = i > 2; if (isChap) ch++;
-    const title = (isChap ? s[0].replace(/\d/, ch) : s[0]).toUpperCase();
+    const title = (isChap ? s[0].replace(/\d+/, ch) : s[0]).toUpperCase();
     tocItems.push([title, 0]);
     let body = isChap ? `<p class="paper-p">${esc(annonce(fs))}</p>` : "";
     fs.forEach((n, k) => { const st = (isChap ? ch + "." : "") + (k + 1) + ". " + n; tocItems.push([st, 1]); body += `<h3 class="paper-h2">${esc(st)}</h3>` + g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join(""); });
@@ -2873,9 +2873,9 @@ function pdf() {
     if (!f.length) return; const g = n => fieldVal(i, n, d).split(/\n+/).filter(Boolean);
     if (i === 1) { f.forEach(n => { newTitledPage(n); g(n).forEach(p => para(p)); }); return; }
     if (!start) start = doc.getNumberOfPages() + 1;
-    if (i === 6) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); newTitledPage(n === "Bibliographie" ? "Références bibliographiques" : n); g(n).forEach(p => para(p, !ref, ref ? 10 : 0, ref)); }); return; }
+    if (i === S.length - 1) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); newTitledPage(n === "Bibliographie" ? "Références bibliographiques" : n); g(n).forEach(p => para(p, !ref, ref ? 10 : 0, ref)); }); return; }
     const chap = i > 2; if (chap) ch++;
-    newTitledPage(chap ? s[0].replace(/\d/, ch) : s[0]); if (chap) para(annonce(f));
+    newTitledPage(chap ? s[0].replace(/\d+/, ch) : s[0]); if (chap) para(annonce(f));
     f.forEach((n, k) => { const t = (chap ? ch + "." : "") + (k + 1) + ". " + n; room(30); toc.push([t, 1, doc.getNumberOfPages()]); title(t, 12, false); g(n).forEach(p => para(p)); });
     if (chap) para(fin(ch));
   });
@@ -2941,9 +2941,9 @@ function word() {
     const i = j + 1, f = s[1].map(v => v.replace("*","")).filter(n => g(i, n).trim() || (i === 1 && alwaysPrelimPage(n)));
     if (!f.length) return;
     if (i === 1) { f.forEach(n => { pre.push(br + H1(n) + txt(g(i, n))); toc.push([n.toUpperCase(), 0]); }); return; }
-    if (i === 6) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); head(n === "Bibliographie" ? "Références bibliographiques" : n); body.push(ref ? txt(g(i, n), "left", hang) : txt(g(i, n))); }); return; }
+    if (i === S.length - 1) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); head(n === "Bibliographie" ? "Références bibliographiques" : n); body.push(ref ? txt(g(i, n), "left", hang) : txt(g(i, n))); }); return; }
     const chap = i > 2; if (chap) ch++;
-    head(chap ? s[0].replace(/\d/, ch) : s[0]); if (chap) body.push(P(annonce(f)));
+    head(chap ? s[0].replace(/\d+/, ch) : s[0]); if (chap) body.push(P(annonce(f)));
     f.forEach((n, k) => { const t = (chap ? ch + "." : "") + (k + 1) + ". " + n; toc.push([t, 1]); body.push(P(t,"Heading2","left",12,"",true,100) + txt(g(i, n))); });
     if (chap) body.push(P(fin(ch)));
   });
@@ -3848,6 +3848,126 @@ admin=()=>{$("#admCan")?.remove();admin4();const see=$("#see").onclick;
     if(auth.currentUser?.email!==ADM)return;
     if(!$("#maj")){$("#r").insertAdjacentHTML("beforebegin",'<button type="button" class="btn-emerald" id="maj">🔄 Actualiser tout</button>');$("#maj").onclick=async()=>{await $("#see").onclick();toast("Informations actualisées.");};}
     await comptes();};};
+})();
+</script>
+<script>
+(()=>{
+const BASE=JSON.parse(JSON.stringify(S)),H0={...H},COURT=SHORT_STEP.slice();
+const norm=x=>slug(String(x).replace(/^\*/,""));
+const de=i=>BASE[i][1].map(f=>f.replace("*",""));
+const connus={};for(let i=1;i<7;i++)de(i).forEach(f=>{connus[norm(f)]=f;});
+const ALIAS={"references-bibliographiques":"Bibliographie","references":"Bibliographie","hypotheses":"Hypothèses de recherche","hypothese":"Hypothèses de recherche","objectifs":"Objectifs de recherche","methodologie":"Démarche méthodologique","delimitation-du-sujet":"Délimitation de l’étude","delimitation-du-travail":"Délimitation de l’étude","subdivision-du-travail":"Structure du mémoire","plan-sommaire":"Structure du mémoire","annexe":"Annexes"};
+function lire(texte){
+  const r={pre:[],intro:[],chaps:[],fin:[],aides:{}};let ou=r.pre,ch=null,dernier=null,attend=false;
+  const numero=/^(?:\d+(?:\.\d+)*[.)]?|[IVXivx]+[.)]|[A-Za-z][.)]|section\s+(?:\d+|[ivx]+)\s*[:.\-–]?|§\s*\d+[.:]?)\s+/i;
+  for(let l of String(texte).replace(/\r/g,"").split("\n")){
+    l=l.replace(/(\.{3,}|…+|\t)\s*[\divxlIVXL]*\s*$/,"").replace(/\s+/g," ").trim().replace(/^[-•▪*–➢✓]\s+/,"");
+    if(!l||/^(\d+|[ivxl]+)$/i.test(l)||/^(table des mati[èe]res|sommaire|canevas\b.*|plan du m[ée]moire)$/i.test(l))continue;
+    const c=l.match(/^(?:chapitre|chap\.?)\s*(?:\d+|[ivxl]+(?![a-zà-ÿ])|premier|un|deuxi[èe]me|deux|second|troisi[èe]me|trois|quatri[èe]me|quatre|cinqui[èe]me|cinq|sixi[èe]me|six|septi[èe]me|sept|huiti[èe]me|huit|neuvi[èe]me|neuf|dixi[èe]me|dix)(?:er|ème)?(?![a-zà-ÿ])\s*[.:\-–]?\s*(.*)$/i);
+    if(c){ch={t:c[1],p:[]};r.chaps.push(ch);ou=ch.p;attend=!c[1];dernier=null;continue;}
+    if(attend){attend=false;if(!numero.test(l)&&l===l.toUpperCase()){ch.t=l;continue;}}
+    const num=numero.test(l);l=l.replace(numero,"").replace(/\s*[.:;]+$/,"");if(!l)continue;
+    if(!num&&(l.length>110||/^\(.*\)$/.test(l))){if(dernier)r.aides[dernier]=((r.aides[dernier]||"")+" "+l).trim().slice(0,600);continue;}
+    const n=norm(l);
+    if(/preliminaires?$/.test(n)){ou=r.pre;continue;}
+    if(/^introduction(-generale)?$/.test(n)&&!ch){ou=r.intro;continue;}
+    if(n==="introduction-generale"||/^((premiere|deuxieme|troisieme)-)?partie(-|$)/.test(n))continue;
+    let nom=connus[n]||l;
+    
+    
+    if(/^(conclusion-generale|bibliographie|references|webographie|annexes?|glossaire)/.test(norm(ALIAS[n]||nom))){ou=r.fin;ch=null;}
+    if(!ou.includes(nom))ou.push(nom);dernier=nom;
+  }
+  return r;
+}
+const plan=()=>{const c=acc?.d?._canevas;return c?(typeof c==="string"?lire(c):c):null;};
+function appliquer(){
+  S.length=0;BASE.forEach(s=>S.push([s[0],s[1].slice()]));SHORT_STEP.length=0;SHORT_STEP.push(...COURT);
+  Object.keys(H).forEach(n=>delete H[n]);Object.assign(H,H0);
+  const r=plan();if(!r)return;
+  const etoile=a=>a.map(n=>"*"+n);
+  S[1][1]=etoile(r.pre);S[2][1]=etoile(r.intro);
+  if(r.chaps.length){
+    const fin=[BASE[6][0],etoile(r.fin)];
+    S.length=3;r.chaps.forEach((c,i)=>S.push([`Chapitre ${i+1}.`+(c.t?" "+c.t:""),etoile(c.p.length?c.p:["Contenu du chapitre"])]));S.push(fin);
+    SHORT_STEP.length=3;r.chaps.forEach((c,i)=>SHORT_STEP.push("Chapitre "+(i+1)));SHORT_STEP.push("Fin");
+  }else S[6][1]=etoile(r.fin);
+  for(const n in r.aides||{})H[n]="Consigne du canevas : "+r.aides[n];
+  if(step>=S.length)step=0;
+}
+function reprendre(){
+  const d=acc.d;
+  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),k=S[i][0]+n;if(d[k]||/du chapitre$/.test(n))return;
+    const old=BASE.find(s=>d[s[0]+n]);if(old)d[k]=d[old[0]+n];});
+}
+const textes0=textes;
+textes=(...a)=>{
+  const base=textes0(...a);if(!plan())return base;const out=[];
+  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),c=norm(ALIAS[norm(n)]||n),h=base.find(b=>norm(b[1])===c&&!/chapitre$/.test(c));
+    out.push([i,n,h?h[2]:`[À COMPLÉTER : rédigez « ${n} » selon les consignes de votre faculté.]`]);});
+  return out;
+};
+async function extraire(f){
+  if(/\.pdf$/i.test(f.name)){
+    const B="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    if(!window.pdfjsLib)await new Promise((ok,ko)=>{const s=document.createElement("script");s.src=B+"pdf.min.js";s.onload=ok;s.onerror=ko;document.head.append(s);});
+    pdfjsLib.GlobalWorkerOptions.workerSrc=B+"pdf.worker.min.js";
+    const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;let out="";
+    for(let p=1;p<=doc.numPages;p++){let y=null;for(const i of (await(await doc.getPage(p)).getTextContent()).items){const ny=Math.round(i.transform[5]);if(y!==null&&Math.abs(ny-y)>3)out+="\n";out+=i.str;y=ny;}out+="\n";}
+    return out;
+  }
+  if(/\.docx$/i.test(f.name)){
+    const x=await(await JSZip.loadAsync(await f.arrayBuffer())).file("word/document.xml").async("string");
+    return [...new DOMParser().parseFromString(x,"application/xml").getElementsByTagName("w:p")].map(p=>[...p.getElementsByTagName("w:t")].map(t=>t.textContent).join("")).join("\n");
+  }
+  if(/\.txt$/i.test(f.name))return f.text();
+  throw 0;
+}
+const COURTE=["Contexte et pertinence de l’étude","Problématique","Hypothèses de recherche","Objectifs de recherche","Démarche méthodologique","Structure du mémoire"];
+function ouvrir(){
+  const o=document.createElement("div");o.className="pop plein";
+  o.innerHTML=`<div><div class="in"><button type="button" class="btn-sm" id="kr">← Retour</button><h1 style="margin:12px 0">Mon canevas</h1>
+  <p>Importez ou collez le canevas : le logiciel le suit tel quel.</p><input type="file" id="kf" accept=".pdf,.docx,.txt">
+  <textarea id="kt" style="min-height:220px" placeholder="Ou collez le canevas ici"></textarea>
+  <button type="button" class="btn-ghost" id="kp">Canevas publié de mon université</button>
+  <button type="button" class="btn-primary" id="kv">👁️ Visualiser</button><div id="kq"></div><div id="ko"></div>
+  <button type="button" class="btn-danger" id="kx">Revenir au canevas standard</button></div></div>`;
+  document.body.append(o);const q=s=>o.querySelector(s);let lu=null,plan2=null;
+  q("#kt").value=plan()?.texte||"";
+  const vider=()=>{q("#kq").innerHTML=q("#ko").innerHTML="";};
+  function composer(){
+    const v=k=>q("#c_"+k)?.value;plan2=JSON.parse(JSON.stringify(lu));
+    if(!lu.chaps.length)plan2.chaps=Array.from({length:+v("chaps")},(_,i)=>({t:i<3?BASE[i+3][0].replace(/^Chapitre \d+\.\s*/,""):"",p:i<3?de(i+3):[]}));
+    if(!lu.pre.length)plan2.pre=v("pre")==="std"?de(1):[];
+    if(!lu.intro.length)plan2.intro=v("intro")==="std"?de(2):v("intro")==="court"?COURTE:["Introduction"];
+    if(!lu.fin.length)plan2.fin=v("fin")==="std"?["Conclusion générale","Bibliographie","Annexes"]:["Conclusion générale","Bibliographie"];
+    const l=(t,a)=>a.length?`<p style="margin:10px 0 2px"><b>${esc(t)}</b></p>`+a.map(n=>`<div style="padding-left:14px">${esc(n)}</div>`).join(""):"";
+    q("#ko").innerHTML=`<div class="paper-page" style="margin-top:12px">${l("PRÉLIMINAIRES",plan2.pre)}${l("INTRODUCTION GÉNÉRALE",plan2.intro)}${plan2.chaps.map((c,i)=>l(`CHAPITRE ${i+1}. ${c.t}`,c.p.length?c.p.map((n,j)=>`${i+1}.${j+1}. ${n}`):["Contenu du chapitre"])).join("")}${l("FIN DU MÉMOIRE",plan2.fin)}</div><button type="button" class="btn-emerald" id="ka">✔ Appliquer ce plan</button>`;
+    q("#ka").onclick=()=>{snapshotVersion("avant canevas");acc.d._canevas=plan2;acc.d._all="1";appliquer();reprendre();save();o.remove();home();toast("Canevas appliqué.");};
+  }
+  function visualiser(){
+    const texte=q("#kt").value.trim();if(texte.length<10)return toast("Collez ou importez d’abord le canevas.");
+    lu=lire(texte);lu.texte=texte;
+    if(!lu.chaps.length&&!lu.pre.length&&!lu.intro.length&&!lu.fin.length)return toast("Aucun plan reconnu dans ce texte.");
+    const Q=[["chaps","Nombre de chapitres",[["3","3"],["2","2"],["4","4"],["5","5"]]],["pre","Pages préliminaires",[["std","Standard"],["non","Aucune"]]],["intro","Introduction générale",[["std","Détaillée"],["court","Courte"],["non","Un seul texte"]]],["fin","Fin du mémoire",[["std","Avec annexes"],["non","Sans annexes"]]]].filter(([k])=>!lu[k].length);
+    q("#kq").innerHTML=Q.length?"<p><b>Le canevas ne précise pas :</b></p>"+Q.map(([k,t,c])=>`<label for="c_${k}">${t}</label><select id="c_${k}">${c.map(([v,n])=>`<option value="${v}">${n}</option>`).join("")}</select>`).join(""):"";
+    o.querySelectorAll("#kq select").forEach(x=>x.onchange=composer);composer();
+  }
+  q("#kr").onclick=()=>o.remove();q("#kv").onclick=visualiser;q("#kt").oninput=vider;
+  q("#kf").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const t=(await extraire(f)).trim();if(t.length<30)return toast("Aucun texte lisible (document scanné ?).");q("#kt").value=t;visualiser();}catch(x){toast("Lecture impossible : PDF, .docx ou .txt.");}};
+  q("#kp").onclick=async()=>{const c=acc.d.univ&&(await db.ref("canevas/"+slug(acc.d.univ)).get()).val();if(c){q("#kt").value=c.texte;visualiser();}else toast("Aucun canevas publié.");};
+  q("#kx").onclick=()=>{if(!confirm("Revenir au canevas standard ?"))return;delete acc.d._canevas;appliquer();save();o.remove();home();};
+}
+const audit0=auditMemoire;
+auditMemoire=(d=acc?.d||{})=>{const a=audit0(d);if(!d._canevas)return a;const m=[];let total=0;
+  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{total++;const n=x.replace("*",""),v=String(d[S[i][0]+n]||"");if(!v.trim()||v.includes("[À COMPLÉTER"))m.push(n);});
+  const p=a.pillars[0],val=total?Math.round(25*(total-m.length)/total):0;a.score=Math.max(0,Math.min(100,a.score-p.val+val));p.val=val;p.label="Respect du canevas";
+  a.tips=a.tips.filter(t=>t.cat!=="Structure");if(m.length)a.tips.unshift({level:"crit",cat:"Canevas",title:`${m.length} partie(s) du canevas à compléter`,detail:m.slice(0,5).join(", "),targetStep:2});return a;};
+const home5=home;
+home=()=>{appliquer();home5();$(".page-head").insertAdjacentHTML("afterend",`<button type="button" class="btn-primary" id="monCanevas">📐 Mon canevas${acc.d._canevas?" ✔":""}</button>`);$("#monCanevas").onclick=ouvrir;};
+const form5=form;
+form=()=>{appliquer();form5();};
+window.lireCanevasTest=lire;
 })();
 </script>
 </body>
