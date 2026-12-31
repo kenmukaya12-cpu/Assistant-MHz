@@ -3943,32 +3943,14 @@ async function lireDocx(f){
   return tous(doc,"w:p").map(p=>{const e=etiquette(p),t=tous(p,"*").map(n=>n.nodeName==="w:t"?n.textContent:n.nodeName==="w:br"||n.nodeName==="w:tab"?" ":"").join("").trim();
     return tableau(p)||!t?"":(/^(\d|chapitre)/i.test(t)&&e!=="• "?"":e)+t;}).filter(Boolean).join("\n");
 }
-async function extraire(f){
-  if(/^image\//.test(f.type)||/\.(jpe?g|png|webp)$/i.test(f.name))return ocr(f);
-  if(/\.pdf$/i.test(f.name)){
-    const B="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-    await charger(B+"pdf.min.js","pdfjsLib");
-    pdfjsLib.GlobalWorkerOptions.workerSrc=B+"pdf.worker.min.js";
-    const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;let out="";
-    for(let p=1;p<=doc.numPages;p++){
-      const page=await doc.getPage(p);let y=null,t="";
-      for(const i of (await page.getTextContent()).items){const ny=Math.round(i.transform[5]);if(y!==null&&Math.abs(ny-y)>3)t+="\n";t+=i.str;y=ny;}
-      if(t.trim().length<40){toast(`Page scannée ${p}/${doc.numPages} : lecture en cours…`);const vue=page.getViewport({scale:2}),c=document.createElement("canvas");c.width=vue.width;c.height=vue.height;await page.render({canvasContext:c.getContext("2d"),viewport:vue}).promise;t=await ocr(c);}
-      out+=t+"\n";
-    }
-    return out;
-  }
-  if(/\.docx$/i.test(f.name))return lireDocx(f);
-  if(/\.txt$/i.test(f.name))return f.text();
-  throw 0;
-}
+async function extraire(f){if(/\.docx$/i.test(f.name))return lireDocx(f);if(/\.xlsx$/i.test(f.name))return amXlsx(f);throw 0;}
 const COURTE=["Contexte et pertinence de l’étude","Problématique","Hypothèses de recherche","Objectifs de recherche","Démarche méthodologique","Structure du mémoire"];
 function ouvrir(){
   const o=document.createElement("div");o.className="pop plein";
   o.innerHTML=`<div><div class="in"><button type="button" class="btn-sm" id="kr">← Retour</button><h1 style="margin:12px 0">Mon canevas</h1>
-  <p>Importez ou collez le canevas : le logiciel le suit tel quel.</p><input type="file" id="kf" accept=".pdf,.docx,.txt,image/*" multiple><small>Word, PDF (même scanné), texte ou photos des pages. Les scans et photos demandent Internet et un peu de patience.</small>
+  <p>Importez ou collez le canevas : le logiciel le suit tel quel.</p><input type="file" id="kf" accept=".docx,.xlsx" multiple><small>Fichiers Word (.docx) ou Excel (.xlsx) uniquement.</small>
   <textarea id="kt" style="min-height:220px" placeholder="Ou collez le canevas ici"></textarea>
-  <button type="button" class="btn-ghost" id="kp">Canevas publié de mon université</button>
+  <button type="button" class="btn-ghost" id="kp">Canevas publié de mon université et faculté</button>
   <button type="button" class="btn-primary" id="kv">👁️ Visualiser</button><div id="kq"></div><div id="ko"></div>
   <button type="button" class="btn-danger" id="kx">Revenir au canevas standard</button></div></div>`;
   document.body.append(o);const q=s=>o.querySelector(s);let lu=null,plan2=null;
@@ -3982,12 +3964,13 @@ function ouvrir(){
     if(!lu.fin.length)plan2.fin=v("fin")==="std"?["Conclusion générale","Bibliographie","Annexes"]:["Conclusion générale","Bibliographie"];
     const l=(t,a)=>a.length?`<p style="margin:10px 0 2px"><b>${esc(t)}</b></p>`+a.map(n=>`<div style="padding-left:14px">${esc(n)}</div>`).join(""):"";
     q("#ko").innerHTML=`<div class="paper-page" style="margin-top:12px">${l("PRÉLIMINAIRES",plan2.pre)}${l("INTRODUCTION GÉNÉRALE",plan2.intro)}${plan2.chaps.map((c,i)=>l(`CHAPITRE ${i+1}. ${c.t}`,c.p.length?c.p.map((n,j)=>/^\d+\.\d/.test(n)?n:`${i+1}.${j+1}. ${n}`):["Contenu du chapitre"])).join("")}${l("FIN DU MÉMOIRE",plan2.fin)}</div><button type="button" class="btn-emerald" id="ka">✔ Appliquer ce plan</button>`;
-    q("#ka").onclick=()=>{snapshotVersion("avant canevas");acc.d._canevas=plan2;acc.d._all="1";appliquer();reprendre();save();o.remove();home();toast("Canevas appliqué.");};
+    q("#ka").onclick=()=>{snapshotVersion("avant canevas");acc.d._canevas=plan2;amRecu(plan2.texte);acc.d._all="1";appliquer();reprendre();save();o.remove();home();toast("Canevas appliqué.");};
   }
   function visualiser(){
     const texte=q("#kt").value.trim();if(texte.length<10)return toast("Collez ou importez d’abord le canevas.");
     lu=lire(texte);lu.texte=texte;
     if(!lu.chaps.length&&!lu.pre.length&&!lu.intro.length&&!lu.fin.length)return toast("Aucun plan reconnu dans ce texte.");
+    if(!/chapitre|introduction g[ée]n[ée]rale|canevas/i.test(texte)||lu.chaps.length+lu.intro.length<2){vider();return toast("Ce document ne ressemble pas à un canevas de mémoire. Vérifiez le fichier.");}
     const Q=[["chaps","Nombre de chapitres",[["3","3"],["2","2"],["4","4"],["5","5"]]],["pre","Pages préliminaires",[["std","Standard"],["non","Aucune"]]],["intro","Introduction générale",[["std","Détaillée"],["court","Courte"],["non","Un seul texte"]]],["fin","Fin du mémoire",[["std","Avec annexes"],["non","Sans annexes"]]]].filter(([k])=>!lu[k].length);
     q("#kq").innerHTML=Q.length?"<p><b>Le canevas ne précise pas :</b></p>"+Q.map(([k,t,c])=>`<label for="c_${k}">${t}</label><select id="c_${k}">${c.map(([v,n])=>`<option value="${v}">${n}</option>`).join("")}</select>`).join(""):"";
     o.querySelectorAll("#kq select").forEach(x=>x.onchange=composer);composer();
@@ -3997,7 +3980,7 @@ function ouvrir(){
     vider();q("#kq").innerHTML='<p class="status-msg">Lecture du canevas en cours, ne fermez pas la page…</p>';
     try{let t="";for(const f of F)t+=(await extraire(f))+"\n";t=t.trim();q("#kq").innerHTML="";if(t.length<30)return toast("Aucun texte lisible : reprenez des photos plus nettes.");q("#kt").value=t;visualiser();toast("Vérifiez l’aperçu ; corrigez le texte puis touchez Visualiser si besoin.");}
     catch(x){q("#kq").innerHTML='<p class="status-msg err">Lecture impossible. Vérifiez Internet. Un ancien fichier .doc doit être enregistré en .docx.</p>';}};
-  q("#kp").onclick=async()=>{const c=acc.d.univ&&(await db.ref("canevas/"+slug(acc.d.univ)).get()).val();if(c){q("#kt").value=c.texte;visualiser();}else toast("Aucun canevas publié.");};
+  q("#kp").onclick=async()=>{const c=await amCanevas();if(c){q("#kt").value=c.texte;visualiser();}else toast("Aucun canevas publié.");};
   q("#kx").onclick=()=>{if(!confirm("Revenir au canevas standard ?"))return;delete acc.d._canevas;appliquer();save();o.remove();home();};
 }
 const audit0=auditMemoire;
@@ -4010,6 +3993,116 @@ home=()=>{appliquer();home5();$(".page-head").insertAdjacentHTML("afterend",`<bu
 const form5=form;
 form=()=>{appliquer();form5();};
 window.lireCanevasTest=lire;
+})();
+</script>
+<style>.cache{display:none!important}</style>
+<script>
+(()=>{
+const lire1=async p=>(await db.ref(p).get()).val();
+const fac=()=>fieldVal(0,"Faculté").trim(), cle=(u,f)=>slug(u)+"__"+slug(f);
+window.amCanevas=async()=>{const u=acc.d.univ;return u?(await lire1("canevas/"+cle(u,fac())))||(await lire1("canevas/"+slug(u))):null;};
+window.amRecu=t=>db.ref("canevasRecus/"+auth.currentUser.uid).set({texte:t.slice(0,60000),univ:acc.d.univ||"",fac:fac(),at:Date.now()}).catch(()=>{});
+window.amXlsx=async f=>{const z=await JSZip.loadAsync(await f.arrayBuffer());
+  const xml=async n=>z.file(n)?new DOMParser().parseFromString(await z.file(n).async("string"),"application/xml"):null;
+  const t=(e,n)=>e?[...e.getElementsByTagName(n)]:[];
+  const ch=t(await xml("xl/sharedStrings.xml"),"si").map(s=>t(s,"t").map(x=>x.textContent).join(""));
+  return t(await xml("xl/worksheets/sheet1.xml"),"row").map(r=>t(r,"c").map(c=>{const v=t(c,"v")[0]?.textContent??t(c,"t")[0]?.textContent??"";return c.getAttribute("t")==="s"?ch[+v]:v;}).filter(x=>x!=="").join(" | ")).filter(Boolean).join("\n");};
+async function tableau(f){
+  if(/\.xlsx$/i.test(f.name))return amXlsx(f);
+  const z=await JSZip.loadAsync(await f.arrayBuffer()),d=new DOMParser().parseFromString(await z.file("word/document.xml").async("string"),"application/xml");
+  const T=(e,n)=>[...e.getElementsByTagName(n)];
+  return T(d,"w:tbl").map(tb=>T(tb,"w:tr").map(r=>T(r,"w:tc").map(c=>T(c,"w:t").map(x=>x.textContent).join("")||"-").join(" | ")).join("\n")).join("\n\n");
+}
+const form6=form;
+form=()=>{form6();$$("textarea[data-k]").forEach(a=>{const l=document.createElement("label");l.className="btn btn-sm";l.innerHTML='📊 Importer un tableau (Word, Excel)<input type="file" accept=".docx,.xlsx" hidden>';a.after(l);
+  l.querySelector("input").onchange=async e=>{try{const t=await tableau(e.target.files[0]);if(!t)return toast("Aucun tableau trouvé.");a.value=(a.value+"\n"+t).trim();a.dispatchEvent(new Event("input"));toast("Tableau placé ici.");}catch(x){toast("Fichier illisible.");}};});};
+
+/* Format demandé par le canevas + vrais tableaux Word */
+function format(){const t=String(acc?.d?._canevas?.texte||""),m=r=>t.match(r)?.[1],n=v=>v?parseFloat(v.replace(",",".")):null;
+  return{police:m(/(Times New Roman|Arial|Calibri|Garamond|Cambria)/i),taille:n(m(/(?:taille|police)[^\n]{0,30}?\b(1[0-4])\b/i)),interligne:n(m(/interligne[^\n\d]{0,12}(1[.,]5|1[.,]15|2|1)/i)),
+  gauche:n(m(/gauche\s*:?\s*(\d(?:[.,]\d+)?)\s*cm/i)),droite:n(m(/droite?\s*:?\s*(\d(?:[.,]\d+)?)\s*cm/i)),top:n(m(/haut\s*:?\s*(\d(?:[.,]\d+)?)\s*cm/i)),bottom:n(m(/bas\s*:?\s*(\d(?:[.,]\d+)?)\s*cm/i))};}
+const w1=word;
+word=async()=>{const z=await JSZip.loadAsync(await w1()),F=format(),lit=async n=>z.file(n).async("string");
+  let d=await lit("word/document.xml"),s=await lit("word/styles.xml");
+  d=d.replace(/(?:<w:p>(?:(?!<\/w:p>).)*?<w:t xml:space="preserve">[^<]* \| [^<]*<\/w:t><\/w:r><\/w:p>)+/g,bloc=>{
+    const L=[...bloc.matchAll(/preserve">([^<]*)<\/w:t>/g)].map(x=>x[1].split(" | ")),nc=Math.max(...L.map(l=>l.length));
+    const bord=["top","left","bottom","right","insideH","insideV"].map(b=>`<w:${b} w:val="single" w:sz="4"/>`).join("");
+    return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${bord}</w:tblBorders></w:tblPr><w:tblGrid>${"<w:gridCol/>".repeat(nc)}</w:tblGrid>${L.map((l,i)=>`<w:tr>${Array.from({length:nc},(_,j)=>`<w:tc><w:p><w:r>${i?"":"<w:rPr><w:b/></w:rPr>"}<w:t xml:space="preserve">${l[j]||""}</w:t></w:r></w:p></w:tc>`).join("")}</w:tr>`).join("")}</w:tbl><w:p/>`;});
+  if(F.police)s=s.split("Times New Roman").join(F.police);
+  if(F.taille)s=s.replace(/(<w:rPrDefault>.*?)<w:sz w:val="24"\/><w:szCs w:val="24"\/>/,`$1<w:sz w:val="${F.taille*2}"/><w:szCs w:val="${F.taille*2}"/>`);
+  if(F.interligne){const v=Math.round(240*F.interligne);d=d.split('w:line="360"').join(`w:line="${v}"`);s=s.split('w:line="360"').join(`w:line="${v}"`);}
+  for(const[k,a]of[["gauche","left"],["droite","right"],["top","top"],["bottom","bottom"]])if(F[k])d=d.replace(new RegExp(`(<w:pgMar[^>]*?w:${a}=")\\d+`,"g"),`$1${Math.round(F[k]*567)}`);
+  z.file("word/document.xml",d);z.file("word/styles.xml",s);return z.generateAsync({type:"blob"});};
+
+/* 10 sources gratuites de plus */
+const E=encodeURIComponent, J=async u=>{const c=new AbortController();setTimeout(()=>c.abort(),9000);return(await fetch(u,{signal:c.signal})).json();};
+const it=(t,a,y,url,src)=>({t:String(t||""),a:String(a||"Auteur inconnu"),y:String(y||"s. d.").slice(0,4),j:"",doi:"",url:url||"",src});
+const SRC={
+DOAJ:async q=>(await J(`https://doaj.org/api/search/articles/${E(q)}?pageSize=6`)).results.map(r=>{const b=r.bibjson;return it(b.title,b.author?.map(a=>a.name).join(", "),b.year,b.link?.[0]?.url,"DOAJ");}),
+"Europe PMC":async q=>(await J(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&pageSize=6&query=${E(q)}`)).resultList.result.map(r=>it(r.title,r.authorString,r.pubYear,r.doi&&"https://doi.org/"+r.doi,"Europe PMC")),
+DataCite:async q=>(await J(`https://api.datacite.org/dois?page[size]=6&query=${E(q)}`)).data.map(r=>{const a=r.attributes;return it(a.titles?.[0]?.title,a.creators?.map(c=>c.name).join(", "),a.publicationYear,a.url,"DataCite");}),
+ERIC:async q=>(await J(`https://api.ies.ed.gov/eric/?format=json&rows=6&search=${E(q)}`)).response.docs.map(r=>it(r.title,r.author?.join(", "),r.publicationdateyear,"https://eric.ed.gov/?id="+r.id,"ERIC")),
+Zenodo:async q=>(await J(`https://zenodo.org/api/records?size=6&q=${E(q)}`)).hits.hits.map(r=>it(r.metadata.title,r.metadata.creators?.map(c=>c.name).join(", "),r.metadata.publication_date,r.links?.self_html,"Zenodo")),
+"Google Books":async q=>((await J(`https://www.googleapis.com/books/v1/volumes?maxResults=6&q=${E(q)}`)).items||[]).map(r=>{const v=r.volumeInfo;return it(v.title,v.authors?.join(", "),v.publishedDate,v.infoLink,"Google Books");}),
+PLOS:async q=>(await J(`https://api.plos.org/search?rows=6&fl=id,title,author,publication_date&q=${E(q)}`)).response.docs.map(r=>it(r.title,r.author?.join(", "),r.publication_date,"https://doi.org/"+r.id,"PLOS")),
+"Internet Archive":async q=>(await J(`https://archive.org/advancedsearch.php?output=json&rows=6&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&q=${E(q+" AND mediatype:texts")}`)).response.docs.map(r=>it(r.title,[].concat(r.creator||[]).join(", "),r.year,"https://archive.org/details/"+r.identifier,"Internet Archive")),
+PubMed:async q=>{const B="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/",ids=(await J(`${B}esearch.fcgi?db=pubmed&retmode=json&retmax=6&term=${E(q)}`)).esearchresult.idlist;if(!ids.length)return[];const r=(await J(`${B}esummary.fcgi?db=pubmed&retmode=json&id=${ids}`)).result;return ids.map(i=>it(r[i].title,r[i].authors?.map(a=>a.name).join(", "),r[i].pubdate,`https://pubmed.ncbi.nlm.nih.gov/${i}/`,"PubMed"));},
+"World Bank":async q=>Object.values((await J(`https://search.worldbank.org/api/v3/wds?format=json&rows=6&qterm=${E(q)}`)).documents).filter(r=>r.display_title).map(r=>it(r.display_title,"Banque mondiale",r.docdt,r.url,"World Bank"))};
+const assist0=assist;
+assist=()=>{assist0();$("#find").insertAdjacentHTML("afterend",'<button type="button" class="btn-gold" id="plus">➕ Chercher dans 10 autres sources</button><div id="plusR"></div>');
+  $("#plus").onclick=async()=>{const q=($("#f_q_extra").value||$("#f_x").value+" "+$("#f_y").value).trim();if(!q)return toast("Saisissez des mots-clés.");const box=$("#plusR");box.innerHTML="<p>Recherche…</p>";
+    const R=(await Promise.allSettled(Object.values(SRC).map(f=>f(q)))).flatMap(r=>r.value||[]).filter(x=>x.t).sort(()=>Math.random()-.5);
+    box.innerHTML=R.map((z,i)=>`<label class="check-row src-item"><input type="checkbox" data-p="${i}"><span><span class="badge">${z.src}</span> <b>${esc(z.a)}</b> (${esc(z.y)}). ${esc(z.t)} ${/^https:/.test(z.url)?`<a href="${esc(z.url)}" target="_blank" rel="noopener">Ouvrir ↗</a>`:""}</span></label>`).join("")||"<p>Aucun résultat.</p>";
+    box.querySelectorAll("[data-p]").forEach(c=>c.onchange=()=>{const z=R[c.dataset.p];acc.d._src=(acc.d._src||[]).filter(w=>w.t!==z.t);if(c.checked)acc.d._src.push(z);save();renderSavedSources();});};};
+
+/* Professeur renforcé */
+const audit1=auditMemoire;
+auditMemoire=(d=acc?.d||{})=>{const a=audit1(d),corps=allKeys().filter(k=>!k.startsWith(S[0][0])&&!k.startsWith(S[1][0])).map(k=>[k,String(d[k]||"")]).filter(x=>x[1].trim());
+  const tip=(n,t,x)=>{a.score=Math.max(0,a.score-n);a.tips.unshift({level:"warn",cat:"Analyse",title:t,detail:x,targetStep:2});};
+  const courts=corps.filter(([k,v])=>countWords(v)<25&&!/bibliograph|référence|annexe/i.test(k)).length;
+  if(courts>2)tip(Math.min(10,courts),`${courts} parties trop courtes`,"Développez : idée, explication, preuve ou source.");
+  const texte=corps.map(x=>x[1]).join("\n");
+  if(texte.length>3000&&(texte.match(/\([A-ZÉ][^()]{1,60}?(19|20)\d{2}\)/g)||[]).length<3)tip(6,"Très peu de citations","Citez vos auteurs (Nom, année) dans le texte.");
+  const P=texte.split("\n").filter(p=>p.length>120),rep=P.length-new Set(P).size;if(rep)tip(Math.min(8,rep*2),`${rep} paragraphe(s) répété(s)`,"Supprimez les répétitions.");
+  return a;};
+
+/* Guide, note estimée, avis canevas */
+function guide(){const doc=new jspdf.jsPDF();let y=18;
+  const p=(t,g,s=11)=>{doc.setFont("helvetica",g?"bold":"normal");doc.setFontSize(s);doc.splitTextToSize(t.replace(/[’]/g,"'"),178).forEach(l=>{if(y>282){doc.addPage();y=18;}doc.text(l,16,y);y+=s*.5;});y+=2;};
+  p("Guide - Assistant Mémoire RDC",1,16);
+  [["1. Compte","Numéro : 9 chiffres après +243, sans le 0. Saisissez votre nom complet : seul le support peut le modifier. Mot de passe oublié : contactez le support."],
+  ["2. Canevas","Touchez Mon canevas. Importez un fichier Word ou Excel (ou collez le texte), Visualiser, contrôlez l'aperçu, puis Appliquer."],
+  ["3. Remplir","Suivez les étapes et les consignes sous les cases. Importer un tableau : placez-vous sous la bonne partie et choisissez un Word ou un Excel."],
+  ["4. Sources","Générer & Sourcer : cherchez, ouvrez et vérifiez chaque source avant de la cocher."],
+  ["5. Terrain","Les enquêtes et chiffres doivent être les vôtres. Saisissez ou importez vos réponses. Le logiciel n'invente pas de données."],
+  ["6. Professeur","Sa note est une estimation automatique, pas la note de votre jury."],
+  ["7. Export","20 % minimum, demande d'approbation, code valable 7 jours, 100 points par export. Les tableaux et le format du canevas sont appliqués au fichier Word."],
+  ["8. Parrainage","Partagez votre lien : 20 points par filleul arrivé à 20 %."],
+  ["9. Notifications","Point rouge = message non lu. Répondez aux sondages et questions."],
+  ["10. Suppression","Projet inactif : 3 mois. Compte non visité : 6 mois. Projet suspendu : contactez l'équipe avant 10 jours."]].forEach(([t,x])=>{p(t,1,12);p(x);});
+  p("Assistance WhatsApp : +243 971 160 692");file("guide-assistant-memoire.pdf",doc.output("blob"));}
+const home6=home;
+home=()=>{home6();const g=$("#guideBtn");if(g)g.onclick=guide;
+  $$(".tag").forEach(t=>t.textContent=t.textContent.replace("Note du Professeur","Note estimée (électronique)"));
+  const b=$("#monCanevas");if(b){const f=b.onclick;b.onclick=()=>{f();const o=document.createElement("div");o.className="pop";
+    o.innerHTML='<div><h2>Avant d’importer</h2><p>Saisissez votre canevas en Word ou Excel pour l’importer ici, si vous ne l’avez pas encore en version électronique.</p><button type="button" class="btn-primary">Compris</button></div>';o.querySelector("button").onclick=()=>o.remove();document.body.append(o);};}};
+
+/* ADM : canevas reçus et menu à boutons */
+async function recus(){const R=await lire1("canevasRecus")||{};$("#admRecus")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admRecus"><h2>Canevas reçus (${Object.keys(R).length})</h2>${Object.entries(R).map(([id,c])=>`<div class="src-item" data-c="${esc(id)}"><small>${new Date(c.at).toLocaleDateString("fr-FR")}</small><input value="${esc(c.univ)}" placeholder="Université"><input value="${esc(c.fac)}" placeholder="Faculté"><details><summary>Lire</summary><p style="white-space:pre-wrap">${esc(c.texte)}</p></details><button type="button" class="btn-sm btn-emerald">Publier</button> <button type="button" class="btn-sm btn-danger">Ignorer</button></div>`).join("")||"<p>Aucun.</p>"}</div>`);
+  $$("#admRecus [data-c]").forEach(e=>{const id=e.dataset.c,[oui,non]=e.querySelectorAll("button");
+    non.onclick=()=>db.ref("canevasRecus/"+id).remove().then(recus);
+    oui.onclick=async()=>{const[u,f]=[...e.querySelectorAll("input")].map(i=>i.value.trim());if(!u||!f)return toast("Indiquez l’université et la faculté.");
+      await db.ref("canevas/"+cle(u,f)).set({univ:u,fac:f,texte:R[id].texte});await db.ref("canevasRecus/"+id).remove();toast("Canevas publié.");recus();};});}
+let ouvert="";
+function ranger(){const M=[["📥 Demandes et projets",["#r"]],["📣 Notifications",["#mGo"]],["👥 Comptes",["#admComptes"]],["📐 Canevas",["#admRecus","#admCan"]],["🤝 Parrainage",["#admPar"]],["⛔ Bannissement",["#admBan"]]];
+  const els=s=>s.map(x=>x==="#mGo"?$(x)?.closest(".card"):$(x)).filter(Boolean);
+  const voir=()=>M.forEach(([n,s])=>els(s).forEach(e=>e.classList.toggle("cache",n!==ouvert)));
+  $("#menuAdm")?.remove();const m=document.createElement("div");m.id="menuAdm";m.className="grid-2";
+  M.forEach(([n])=>{const b=document.createElement("button");b.type="button";b.textContent=n;b.onclick=()=>{ouvert=ouvert===n?"":n;voir();};m.append(b);});
+  $("#app>.card").append(m);voir();}
+const admin6=admin;
+admin=()=>{ouvert="";admin6();const see=$("#see").onclick;$("#see").onclick=async()=>{await see();if(auth.currentUser?.email!=="243971160692@hacken-memoire.app")return;await recus().catch(()=>{});ranger();};};
 })();
 </script>
 </body>
