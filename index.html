@@ -872,11 +872,12 @@ const fieldVal = (s, n, d = acc?.d || {}) => String(d[S[s][0] + n.replace("*", "
 const userName = () => fieldVal(0, "Nom complet").trim();
 const pct = (d = acc?.d || {}) => {
   const ks = allKeys();
-  return ks.length ? Math.round(100 * ks.filter(k => String(d[k] || "").trim()).length / ks.length) : 0;
+  const u = ks.filter(k => !/facultatif/i.test(k) && (d._all || !HID_DEFAULT.some(h => k.endsWith(h))));
+  return u.length ? Math.floor(100 * u.filter(k => (v=>v.trim()&&!v.includes("[À COMPLÉTER"))(String(d[k] || ""))).length / u.length) : 0;
 };
 const stepStats = (i, d = acc?.d || {}) => {
   const fs = S[i][1].map(x => x.replace("*", ""));
-  const done = fs.filter(n => String(d[S[i][0] + n] || "").trim()).length;
+  const done = fs.filter(n => (v=>v.trim()&&!v.includes("[À COMPLÉTER"))(String(d[S[i][0] + n] || ""))).length;
   return { done, total: fs.length, pct: fs.length ? Math.round(100 * done / fs.length) : 0 };
 };
 const formatRemaining = ms => {
@@ -2439,7 +2440,7 @@ function renderSurveyCharts(surveys) {
 function form() {
   setView("form");
   const d = acc.d, [stepName, fields] = S[step];
-  const ks = allKeys(), done = ks.filter(k => String(d[k] || "").trim()).length;
+  const ks = allKeys(), done = ks.filter(k => (v=>v.trim()&&!v.includes("[À COMPLÉTER"))(String(d[k] || ""))).length;
   const prov = d.prov || "Haut-Katanga", pctAll = Math.round(100 * done / ks.length);
 
   let h = `
@@ -3369,7 +3370,7 @@ generate=async fmt=>{
 };
 
 /* 2. Pages réservées : 3 tableaux, 2 figures */
-const LISTES=[["Liste des tableaux",3,75],["Liste des figures",2,42]];
+const LISTES=[];
 const pdf0=pdf;
 pdf=()=>{
   const d=acc.d, old={};
@@ -4000,7 +4001,9 @@ window.lireCanevasTest=lire;
 (()=>{
 const lire1=async p=>(await db.ref(p).get()).val();
 const fac=()=>fieldVal(0,"Faculté").trim(), cle=(u,f)=>slug(u)+"__"+slug(f);
-window.amCanevas=async()=>{const u=acc.d.univ;return u?(await lire1("canevas/"+cle(u,fac())))||(await lire1("canevas/"+slug(u))):null;};
+window.amCanevas=async()=>{const C=Object.values(await lire1("canevas")||{}).filter(c=>!acc.d.univ||slug(c.univ)===slug(acc.d.univ));if(!C.length)return null;
+  C.sort((x,y)=>(slug(y.fac||"")===slug(fac()))-(slug(x.fac||"")===slug(fac())));
+  const n=C.length===1?1:+prompt("Choisissez votre canevas (numéro) :\n"+C.map((c,i)=>`${i+1}. ${c.univ} – ${c.fac||"toutes facultés"} – ${c.annee||""}`).join("\n"),"1");return C[n-1]||null;};
 window.amRecu=t=>db.ref("canevasRecus/"+auth.currentUser.uid).set({texte:t.slice(0,60000),univ:acc.d.univ||"",fac:fac(),at:Date.now()}).catch(()=>{});
 window.amXlsx=async f=>{const z=await JSZip.loadAsync(await f.arrayBuffer());
   const xml=async n=>z.file(n)?new DOMParser().parseFromString(await z.file(n).async("string"),"application/xml"):null;
@@ -4088,12 +4091,15 @@ home=()=>{home6();const g=$("#guideBtn");if(g)g.onclick=guide;
     o.innerHTML='<div><h2>Avant d’importer</h2><p>Saisissez votre canevas en Word ou Excel pour l’importer ici, si vous ne l’avez pas encore en version électronique.</p><button type="button" class="btn-primary">Compris</button></div>';o.querySelector("button").onclick=()=>o.remove();document.body.append(o);};}};
 
 /* ADM : canevas reçus et menu à boutons */
-async function recus(){const R=await lire1("canevasRecus")||{};$("#admRecus")?.remove();
-  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admRecus"><h2>Canevas reçus (${Object.keys(R).length})</h2>${Object.entries(R).map(([id,c])=>`<div class="src-item" data-c="${esc(id)}"><small>${new Date(c.at).toLocaleDateString("fr-FR")}</small><input value="${esc(c.univ)}" placeholder="Université"><input value="${esc(c.fac)}" placeholder="Faculté"><details><summary>Lire</summary><p style="white-space:pre-wrap">${esc(c.texte)}</p></details><button type="button" class="btn-sm btn-emerald">Publier</button> <button type="button" class="btn-sm btn-danger">Ignorer</button></div>`).join("")||"<p>Aucun.</p>"}</div>`);
+async function recus(){const R=await lire1("canevasRecus")||{},C=await lire1("canevas")||{};
+  for(const id in R)if(Date.now()-R[id].at>7*DAY_MS){await db.ref("canevasRecus/"+id).remove();delete R[id];}
+  $("#admRecus")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admRecus"><h2>Canevas reçus (${Object.keys(R).length})</h2>${Object.entries(R).map(([id,c])=>`<div class="src-item" data-c="${esc(id)}"><small>Expire dans ${Math.ceil((c.at+7*DAY_MS-Date.now())/DAY_MS)} j</small><input value="${esc(c.univ)}" placeholder="Université"><input value="${esc(c.fac)}" placeholder="Faculté"><input value="${new Date().getFullYear()}" placeholder="Année"><details><summary>Lire</summary><p style="white-space:pre-wrap">${esc(c.texte)}</p></details><button type="button" class="btn-sm btn-emerald">Publier</button> <button type="button" class="btn-sm btn-danger">Non</button></div>`).join("")||"<p>Aucun.</p>"}<h2>Publiés</h2>${Object.entries(C).map(([k,c])=>`<div class="src-item">${esc(c.univ)} – ${esc(c.fac||"")} – ${esc(c.annee||"")} <button type="button" class="btn-sm btn-danger" data-del="${esc(k)}">Supprimer</button></div>`).join("")||"<p>Aucun.</p>"}</div>`);
+  $$("#admRecus [data-del]").forEach(x=>x.onclick=async()=>{if(confirm("Supprimer ce canevas publié ?")){await db.ref("canevas/"+x.dataset.del).remove();recus();}});
   $$("#admRecus [data-c]").forEach(e=>{const id=e.dataset.c,[oui,non]=e.querySelectorAll("button");
     non.onclick=()=>db.ref("canevasRecus/"+id).remove().then(recus);
-    oui.onclick=async()=>{const[u,f]=[...e.querySelectorAll("input")].map(i=>i.value.trim());if(!u||!f)return toast("Indiquez l’université et la faculté.");
-      await db.ref("canevas/"+cle(u,f)).set({univ:u,fac:f,texte:R[id].texte});await db.ref("canevasRecus/"+id).remove();toast("Canevas publié.");recus();};});}
+    oui.onclick=async()=>{const[u,f,an]=[...e.querySelectorAll("input")].map(i=>i.value.trim());if(!u||!f||!an)return toast("Université, faculté et année requises.");
+      await db.ref("canevas/"+cle(u,f)+"__"+slug(an)).set({univ:u,fac:f,annee:an,texte:R[id].texte});await db.ref("canevasRecus/"+id).remove();toast("Canevas publié.");recus();};});}
 let ouvert="";
 function ranger(){const M=[["📥 Demandes et projets",["#r"]],["📣 Notifications",["#mGo"]],["👥 Comptes",["#admComptes"]],["📐 Canevas",["#admRecus","#admCan"]],["🤝 Parrainage",["#admPar"]],["⛔ Bannissement",["#admBan"]]];
   const els=s=>s.map(x=>x==="#mGo"?$(x)?.closest(".card"):$(x)).filter(Boolean);
@@ -4103,6 +4109,83 @@ function ranger(){const M=[["📥 Demandes et projets",["#r"]],["📣 Notificati
   $("#app>.card").append(m);voir();}
 const admin6=admin;
 admin=()=>{ouvert="";admin6();const see=$("#see").onclick;$("#see").onclick=async()=>{await see();if(auth.currentUser?.email!=="243971160692@hacken-memoire.app")return;await recus().catch(()=>{});ranger();};};
+})();
+</script>
+<style>@media print{body:not(.am-ok) #app{display:none!important}}</style>
+<script>
+(()=>{
+const ADM="243971160692@hacken-memoire.app", l=async p=>(await db.ref(p).get()).val(), uid=()=>auth.currentUser.uid;
+const fen=h=>{const o=document.createElement("div");o.className="pop";o.innerHTML=`<div style="max-height:85vh;overflow:auto">${h}<button type="button" class="btn-ghost x">Fermer</button></div>`;o.querySelector(".x").onclick=()=>o.remove();document.body.append(o);return o;};
+
+/* Correction : la typographie n’abîme plus les liens ni les décimales */
+typoClean=t=>{const L=[];return String(t||"").replace(/https?:\/\/\S+/g,u=>"§"+(L.push(u)-1)+"§").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").replace(/([a-zà-ÿ])'([a-zà-ÿ])/gi,"$1’$2").replace(/ *([,;])(?!\d) */g,"$1 ").replace(/ *([:!?])(?!\d)/g,"\u00a0$1").replace(/§(\d+)§/g,(m,i)=>L[i]).trim();};
+
+/* Sigles trouvés dans les sources */
+const sig0=detectAcronyms;
+detectAcronyms=(d=acc?.d||{})=>{const res=new Map(sig0(d).split("\n").filter(Boolean).map(x=>[x.split(" : ")[0],x.split(" : ").slice(1).join(" : ")]));
+  const txt=(d._src||[]).map(z=>z.t+". "+(z.abs||"")).join(" ")+" "+allKeys().map(k=>d[k]||"").join(" ");
+  for(const m of txt.matchAll(/((?:[A-Za-zÀ-ÿ’'-]+ ){2,8})\(([A-Z]{2,8})\)/g)){const mots=m[1].trim().split(" "),s=m[2];let i=mots.length-1,n=s.length;
+    for(;i>=0&&n;i--)if(mots[i][0].toUpperCase()===s[n-1])n--;
+    if(!n&&(!res.get(s)||res.get(s).includes("[À")))res.set(s,mots.slice(i+1).join(" "));}
+  return [...res].map(([a,b])=>a+" : "+b).join("\n");};
+
+/* Tableaux / figures demandés par le canevas : « À compléter » au bon endroit */
+const demande=n=>/tableau|figure|graphique|sch[ée]ma/i.test(n+" "+(H[n]||""));
+function marquer(){const d=acc.d,old={};if(d._canevas)for(let i=2;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),k=S[i][0]+n;if(demande(n)&&!String(d[k]||"").includes(" | ")){old[k]=d[k];d[k]=((d[k]||"")+"\n[À COMPLÉTER : tableau ou figure à placer ici]").trim();}});return()=>Object.assign(d,old);}
+const URLS=location.origin+location.pathname, MERCI="Merci d’avoir préparé votre mémoire avec Assistant Mémoire RDC. Suivez et mettez à jour votre travail sur le site :";
+const pdf7=pdf;
+pdf=()=>{const fin=marquer(),J=window.jspdf?.jsPDF;
+  if(J)jspdf.jsPDF=function(o){const d=new J(o),out=d.output.bind(d);d.output=(...a)=>{d.addPage();d.setFillColor(15,43,70);d.roundedRect(90,60,30,30,5,5,"F");d.setTextColor(243,220,160);d.setFontSize(22);d.text("AM",105,79,{align:"center"});d.setTextColor(15,43,70);d.setFontSize(16);d.text("Assistant Mémoire RDC",105,104,{align:"center"});d.setFontSize(12);d.text(d.splitTextToSize(MERCI.replace("’","'"),140),105,120,{align:"center"});d.text(URLS,105,142,{align:"center"});return out(...a);};return d;};
+  try{pdf7();}finally{if(J)jspdf.jsPDF=J;fin();}};
+const w7=word;
+word=async()=>{const fin=marquer();let b;try{b=await w7();}finally{fin();}
+  const z=await JSZip.loadAsync(b);let d=await z.file("word/document.xml").async("string");
+  const P=(t,s)=>`<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="${s}"/></w:rPr><w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`;
+  const i=d.lastIndexOf("<w:sectPr");d=d.slice(0,i)+'<w:p><w:r><w:br w:type="page"/></w:r></w:p>'+P("AM",96)+P("Assistant Mémoire RDC",36)+P(MERCI,24)+P(URLS,24)+d.slice(i);
+  z.file("word/document.xml",d);return z.generateAsync({type:"blob"});};
+
+/* Impression après approbation seulement */
+const prev7=previewView;
+previewView=()=>{document.body.classList.remove("am-ok");prev7();const b=$("#pvPrint");b.onclick=async()=>{
+  const t=await l("derogations/"+uid()),code=(await l("demandes/"+uid()))?.code||acc.ok;
+  if(!(t&&Date.now()-t<7*DAY_MS)&&!(code&&await approved(code)))return toast("Approbation requise : touchez Word ou PDF pour la demander.");
+  document.body.classList.add("am-ok");window.print();setTimeout(()=>document.body.classList.remove("am-ok"),3000);};};
+
+/* Professeur : phrases basiques et meilleure formulation */
+const BASIQUE=[[/de nos jours/i,"Précisez le contexte : « Depuis [année], à [lieu], … »"],[/depuis la nuit des temps/i,"Commencez par un fait daté et sourcé."],[/il est important de/i,"« Cette question est déterminante parce que … »"],[/beaucoup de/i,"Donnez le chiffre : « [X] % des … (source, année) »"],[/on (voit|constate|remarque) que/i,"« L’analyse montre que … »"],[/\bje (pense|crois)\b/i,"« Les données suggèrent que … »"],[/\b(choses?|trucs?)\b/i,"Nommez l’élément : facteur, pratique, mécanisme."],[/etc\.?|…/i,"Citez la liste complète ou les éléments principaux."],[/tout le monde sait/i,"Appuyez l’idée sur un auteur (Nom, année)."]];
+const audit7=auditMemoire;
+auditMemoire=(d=acc?.d||{})=>{const a=audit7(d);let n=0;
+  for(let i=2;i<S.length;i++)S[i][1].forEach(x=>{const f=x.replace("*",""),v=String(d[S[i][0]+f]||"");for(const[r,c]of BASIQUE){const m=v.match(r);if(m&&n<8){n++;a.tips.push({level:"warn",cat:"Style",title:`« ${f} » : formule faible « ${m[0]} »`,detail:"Mieux : "+c,targetStep:i});}}});
+  a.score=Math.max(0,a.score-Math.min(8,n));return a;};
+
+/* Accueil : canevas d’abord, premium */
+const home7=home;
+home=()=>{home7();
+  if(!acc.d._canevas)$(".page-head").insertAdjacentHTML("afterend",'<div class="card card-gold"><b>Avant de remplir votre mémoire</b>, choisissez ou déposez votre canevas (bouton « Mon canevas ») pour suivre les règles de votre faculté.</div>');
+  const b=$("#expert");if(b)b.onclick=async()=>{const p=await l("premium/"+uid());
+    const o=fen(`<h2>Vérification par un expert (10 $)</h2><p>${!p?"Envoyez votre demande, puis réglez avec l’équipe.":p.actif?"Premium activé. Votre mémoire est transmis à l’expert.":"Demande envoyée : en attente d’activation."}</p>${p?.avis?`<div class="help-box" style="white-space:pre-wrap"><b>Remarques de l’expert :</b>\n${esc(p.avis)}</div>`:""}${!p?'<button type="button" class="btn-gold g">Envoyer ma demande</button>':""}${p?.actif?'<button type="button" class="btn-gold e">Envoyer mon mémoire à l’expert</button>':""}${link(wa(WA,"Bonjour, je demande la vérification premium (10 $) de mon mémoire."),"💬 Contacter l’équipe")}`);
+    const texte=()=>allKeys().filter(k=>d0[k]).map(k=>k+" :\n"+d0[k]).join("\n\n").slice(0,200000),d0=acc.d;
+    const g=o.querySelector(".g"),e=o.querySelector(".e");
+    if(g)g.onclick=async()=>{await db.ref("premium/"+uid()).set({nom:userName(),tel:key.slice(8),at:Date.now()});o.remove();toast("Demande envoyée.");};
+    if(e)e.onclick=async()=>{await db.ref("premiumDocs/"+uid()).set(texte());o.remove();toast("Mémoire envoyé à l’expert.");};};};
+
+/* ADM : premium, recherche et 5 derniers */
+let dates={};
+async function premium(){const P=await l("premium")||{};$("#admPrem")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card" id="admPrem"><h2>⭐ Premium</h2>${Object.entries(P).map(([u,p])=>`<div class="src-item" data-u="${esc(u)}"><b>${esc(p.nom)}</b> · ${esc(p.tel)}<textarea placeholder="Remarques de l’expert">${esc(p.avis||"")}</textarea><button type="button" class="btn-sm btn-emerald a">${p.actif?"Envoyer les remarques":"Activer (paiement reçu)"}</button> <button type="button" class="btn-sm m">Lire le mémoire</button></div>`).join("")||"<p>Aucune demande.</p>"}</div>`);
+  $$("#admPrem [data-u]").forEach(c=>{const u=c.dataset.u;c.querySelector(".a").onclick=async()=>{await db.ref("premium/"+u).update({actif:true,avis:c.querySelector("textarea").value});toast("Enregistré.");premium();};
+    c.querySelector(".m").onclick=async()=>fen(`<p style="white-space:pre-wrap">${esc(await l("premiumDocs/"+u)||"Pas encore envoyé.")}</p>`);});}
+function limiter(){["#admBan","#admComptes","#admPar"].forEach(s=>{const c=$(s);if(!c||c.querySelector(".am-q"))return;
+  const q=document.createElement("input");q.className="am-q";q.placeholder="Rechercher un nom ou un numéro";c.querySelector("h2,h3").after(q);
+  const it=[...c.querySelectorAll(".src-item")],at=e=>{const b=e.querySelector("button");return dates[b?.dataset.b||b?.dataset.id||b?.dataset.ren]||0;};
+  it.sort((a,b)=>at(b)-at(a)).forEach(e=>e.parentNode.append(e));
+  const voir=()=>{const v=q.value.trim().toLowerCase();it.forEach((e,i)=>e.classList.toggle("cache",v?!e.textContent.toLowerCase().includes(v):i>=5));};q.oninput=voir;voir();});}
+new MutationObserver(limiter).observe($("#app"),{childList:true,subtree:true});
+const admin7=admin;
+admin=()=>{admin7();const see=$("#see").onclick;$("#see").onclick=async()=>{
+  if(auth.currentUser?.email===ADM){const[p,v]=await Promise.all([l("projets"),l("vues")]);for(const o of [p,v])for(const u in o||{})dates[u]=Math.max(dates[u]||0,o[u].at||0);}
+  await see();if(auth.currentUser?.email!==ADM)return;await premium().catch(()=>{});
+  const m=$("#menuAdm");if(m){const b=document.createElement("button");b.type="button";b.textContent="⭐ Premium";$("#admPrem")?.classList.add("cache");b.onclick=()=>$("#admPrem").classList.toggle("cache");m.append(b);}};};
 })();
 </script>
 </body>
