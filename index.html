@@ -1355,7 +1355,7 @@ const annonce = f => {
     "Les analyses regroupées dans ce chapitre suivent l’ordre ci-après"
   ];
   const idx = hashStr(userName() + "|" + fieldVal(0, "Sujet du mémoire") + "|" + f.join(",")) % opts.length;
-  return opts[idx] + " : " + f.map(n => n.toLowerCase()).join(" ; ") + ".";
+  return opts[idx] + " : " + f.filter(n => !/^\d+\.\d+\.\d/.test(n)).map(n => n.replace(/^[\d.]+\s*/, "").toLowerCase()).join(" ; ") + ".";
 };
 
 const fin = c => {
@@ -2801,7 +2801,7 @@ function previewView() {
     const title = (isChap ? s[0].replace(/\d+/, ch) : s[0]).toUpperCase();
     tocItems.push([title, 0]);
     let body = isChap ? `<p class="paper-p">${esc(annonce(fs))}</p>` : "";
-    fs.forEach((n, k) => { const st = (isChap ? ch + "." : "") + (k + 1) + ". " + n; tocItems.push([st, 1]); body += `<h3 class="paper-h2">${esc(st)}</h3>` + g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join(""); });
+    fs.forEach((n, k) => { const st = (/^\d+\.\d/.test(n) ? n : (isChap ? ch + "." : "") + (k + 1) + ". " + n); tocItems.push([st, 1]); body += `<h3 class="paper-h2">${esc(st)}</h3>` + g(i, n).split(/\n+/).map(p => `<p class="paper-p">${highlightTodo(p)}</p>`).join(""); });
     if (isChap) body += `<p class="paper-p">${esc(fin(ch))}</p>`;
     sections.push({ title, html: body });
   });
@@ -2876,7 +2876,7 @@ function pdf() {
     if (i === S.length - 1) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); newTitledPage(n === "Bibliographie" ? "Références bibliographiques" : n); g(n).forEach(p => para(p, !ref, ref ? 10 : 0, ref)); }); return; }
     const chap = i > 2; if (chap) ch++;
     newTitledPage(chap ? s[0].replace(/\d+/, ch) : s[0]); if (chap) para(annonce(f));
-    f.forEach((n, k) => { const t = (chap ? ch + "." : "") + (k + 1) + ". " + n; room(30); toc.push([t, 1, doc.getNumberOfPages()]); title(t, 12, false); g(n).forEach(p => para(p)); });
+    f.forEach((n, k) => { const t = (/^\d+\.\d/.test(n) ? n : (chap ? ch + "." : "") + (k + 1) + ". " + n); room(30); toc.push([t, 1, doc.getNumberOfPages()]); title(t, 12, false); g(n).forEach(p => para(p)); });
     if (chap) para(fin(ch));
   });
   if (!toc.length) { const el = $("#msg"); if (el) { el.className = "status-msg err"; el.textContent = "Remplissez d’abord des parties."; } return; }
@@ -2944,7 +2944,7 @@ function word() {
     if (i === S.length - 1) { f.forEach(n => { const ref = /Bibliographie|Webographie/.test(n); head(n === "Bibliographie" ? "Références bibliographiques" : n); body.push(ref ? txt(g(i, n), "left", hang) : txt(g(i, n))); }); return; }
     const chap = i > 2; if (chap) ch++;
     head(chap ? s[0].replace(/\d+/, ch) : s[0]); if (chap) body.push(P(annonce(f)));
-    f.forEach((n, k) => { const t = (chap ? ch + "." : "") + (k + 1) + ". " + n; toc.push([t, 1]); body.push(P(t,"Heading2","left",12,"",true,100) + txt(g(i, n))); });
+    f.forEach((n, k) => { const t = (/^\d+\.\d/.test(n) ? n : (chap ? ch + "." : "") + (k + 1) + ". " + n); toc.push([t, 1]); body.push(P(t,"Heading2","left",12,"",true,100) + txt(g(i, n))); });
     if (chap) body.push(P(fin(ch)));
   });
   const fc = (t, dirty = false) => `<w:r><w:fldChar w:fldCharType="${t}"${dirty ? ' w:dirty="true"' : ""}/></w:r>`;
@@ -3853,30 +3853,34 @@ admin=()=>{$("#admCan")?.remove();admin4();const see=$("#see").onclick;
 <script>
 (()=>{
 const BASE=JSON.parse(JSON.stringify(S)),H0={...H},COURT=SHORT_STEP.slice();
-const norm=x=>slug(String(x).replace(/^\*/,""));
+const norm=x=>slug(String(x).replace(/^\*/,"")),nu=x=>String(x).replace(/^\d+(\.\d+)+\.?\s*/,"");
 const de=i=>BASE[i][1].map(f=>f.replace("*",""));
 const connus={};for(let i=1;i<7;i++)de(i).forEach(f=>{connus[norm(f)]=f;});
-const ALIAS={"references-bibliographiques":"Bibliographie","references":"Bibliographie","hypotheses":"Hypothèses de recherche","hypothese":"Hypothèses de recherche","objectifs":"Objectifs de recherche","methodologie":"Démarche méthodologique","delimitation-du-sujet":"Délimitation de l’étude","delimitation-du-travail":"Délimitation de l’étude","subdivision-du-travail":"Structure du mémoire","plan-sommaire":"Structure du mémoire","annexe":"Annexes"};
+const ALIAS={"references-bibliographiques":"Bibliographie","references":"Bibliographie","hypotheses":"Hypothèses de recherche","hypothese":"Hypothèses de recherche","objectifs":"Objectifs de recherche","methodologie":"Démarche méthodologique","delimitation-du-sujet":"Délimitation de l’étude","delimitation-du-travail":"Délimitation de l’étude","subdivision-du-travail":"Structure du mémoire","plan-sommaire":"Structure du mémoire","annexe":"Annexes","liste-des-abreviations-et-des-acronymes":"Abréviations et acronymes"};
 function lire(texte){
-  const r={pre:[],intro:[],chaps:[],fin:[],aides:{}};let ou=r.pre,ch=null,dernier=null,attend=false;
-  const numero=/^(?:\d+(?:\.\d+)*[.)]?|[IVXivx]+[.)]|[A-Za-z][.)]|section\s+(?:\d+|[ivx]+)\s*[:.\-–]?|§\s*\d+[.:]?)\s+/i;
-  for(let l of String(texte).replace(/\r/g,"").split("\n")){
-    l=l.replace(/(\.{3,}|…+|\t)\s*[\divxlIVXL]*\s*$/,"").replace(/\s+/g," ").trim().replace(/^[-•▪*–➢✓]\s+/,"");
-    if(!l||/^(\d+|[ivxl]+)$/i.test(l)||/^(table des mati[èe]res|sommaire|canevas\b.*|plan du m[ée]moire)$/i.test(l))continue;
-    const c=l.match(/^(?:chapitre|chap\.?)\s*(?:\d+|[ivxl]+(?![a-zà-ÿ])|premier|un|deuxi[èe]me|deux|second|troisi[èe]me|trois|quatri[èe]me|quatre|cinqui[èe]me|cinq|sixi[èe]me|six|septi[èe]me|sept|huiti[èe]me|huit|neuvi[èe]me|neuf|dixi[èe]me|dix)(?:er|ème)?(?![a-zà-ÿ])\s*[.:\-–]?\s*(.*)$/i);
-    if(c){ch={t:c[1],p:[]};r.chaps.push(ch);ou=ch.p;attend=!c[1];dernier=null;continue;}
-    if(attend){attend=false;if(!numero.test(l)&&l===l.toUpperCase()){ch.t=l;continue;}}
-    const num=numero.test(l);l=l.replace(numero,"").replace(/\s*[.:;]+$/,"");if(!l)continue;
-    if(!num&&(l.length>110||/^\(.*\)$/.test(l))){if(dernier)r.aides[dernier]=((r.aides[dernier]||"")+" "+l).trim().slice(0,600);continue;}
-    const n=norm(l);
-    if(/preliminaires?$/.test(n)){ou=r.pre;continue;}
-    if(/^introduction(-generale)?$/.test(n)&&!ch){ou=r.intro;continue;}
-    if(n==="introduction-generale"||/^((premiere|deuxieme|troisieme)-)?partie(-|$)/.test(n))continue;
-    let nom=connus[n]||l;
-    
-    
-    if(/^(conclusion-generale|bibliographie|references|webographie|annexes?|glossaire)/.test(norm(ALIAS[n]||nom))){ou=r.fin;ch=null;}
-    if(!ou.includes(nom))ou.push(nom);dernier=nom;
+  const r={pre:[],intro:[],chaps:[],fin:[],aides:{}};let zone="pre",ch=null,dernier=null,attend=false;
+  const L=String(texte).replace(/\r/g,"").split("\n").map(l=>l.replace(/(\.{3,}|…+|\t)\s*[\divxlIVXL]*\s*$/,"").replace(/\s+/g," ").trim()).filter(Boolean);
+  const hierarchie=L.some(l=>/^\d+\.\d+/.test(l)),puces=L.some(l=>/^[-•▪*➢✓]\s/.test(l));
+  const note=t=>{if(dernier&&t)r.aides[dernier]=((r.aides[dernier]||"")+" "+t).trim().slice(0,700);};
+  const poser=(a,n)=>{if(!a.includes(n))a.push(n);dernier=n;};
+  for(let l of L){
+    l=l.replace(/^chap[il1|]tre/i,"Chapitre");const puce=/^[-•▪*–➢✓]\s+/.test(l);l=l.replace(/^[-•▪*–➢✓]\s+/,"");
+    if(/^(\d+|[ivxl]+)$/i.test(l)||/^(table des mati[èe]res|sommaire|canevas\b.*|plan du m[ée]moire|couverture|page de garde)$/i.test(l))continue;
+    const c=l.match(/^(?:chapitre|chap\.?)\s*(?:\d+|[ivxl]+(?![a-zà-ÿ])|premier|un|deuxi[èe]me|deux|second|troisi[èe]me|trois|quatri[èe]me|quatre|cinqui[èe]me|cinq|sixi[èe]me|six|septi[èe]me|sept|huiti[èe]me|huit)(?:er|ème)?(?![a-zà-ÿ])\s*[.:\-–]?\s*(.*)$/i);
+    if(c){ch={t:c[1],p:[]};r.chaps.push(ch);zone="chap";attend=!c[1];dernier=null;continue;}
+    if(attend){attend=false;if(!/^\d/.test(l)&&l===l.toUpperCase()){ch.t=l;continue;}}
+    if(/^\(/.test(l)){note(l);continue;}
+    const par=l.match(/^(.{3,90}?)\s*(\(.*)$/),brut=(par?par[1]:l).replace(/\s*[.:;]+$/,""),n=norm(brut);
+    if(/^introduction(-generale)?$/.test(n)&&!ch){zone="intro";dernier=null;continue;}
+    if(/^(conclusion-generale|bibliographie|references(-bibliographiques)?|webographie|annexes?|glossaire)$/.test(n)){zone="fin";poser(r.fin,ALIAS[n]||connus[n]||brut);if(par)note(par[2]);continue;}
+    if(zone==="fin"){note(l);continue;}
+    if(zone==="chap"){
+      if(hierarchie){const m=brut.match(/^(\d+(?:\.\d+)+)\.?\s+(.+)$/);if(m){poser(ch.p,m[1]+". "+m[2]);if(par)note(par[2]);}else note(l);continue;}
+    }else if(puces&&!puce&&!connus[n]&&!ALIAS[n]){note(l);continue;}
+    const t=brut.replace(/^(?:\d+[.)]|[IVXivx]+[.)]|[A-Za-z][.)]|section\s+\S+\s*[:.\-–]?|§\s*\d+[.:]?)\s+/i,"");
+    if(!t||/preliminaires?$/.test(norm(t))||/^((premiere|deuxieme|troisieme)-)?partie(-|$)/.test(norm(t)))continue;
+    if(t.length>110){note(l);continue;}
+    poser(zone==="chap"?ch.p:r[zone],ALIAS[norm(t)]||connus[norm(t)]||t);if(par)note(par[2]);
   }
   return r;
 }
@@ -3903,23 +3907,58 @@ function reprendre(){
 const textes0=textes;
 textes=(...a)=>{
   const base=textes0(...a);if(!plan())return base;const out=[];
-  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),c=norm(ALIAS[norm(n)]||n),h=base.find(b=>norm(b[1])===c&&!/chapitre$/.test(c));
+  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),c=norm(ALIAS[norm(nu(n))]||nu(n)),h=base.find(b=>norm(b[1])===c&&!/chapitre$/.test(c));
     out.push([i,n,h?h[2]:`[À COMPLÉTER : rédigez « ${n} » selon les consignes de votre faculté.]`]);});
   return out;
 };
+const charger=(src,nom)=>window[nom]?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=ko;document.head.append(s);});
+let ocrW=null;
+async function ocr(img){
+  await charger("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");
+  ocrW=ocrW||await Tesseract.createWorker("fra");
+  return (await ocrW.recognize(img)).data.text;
+}
+async function lireDocx(f){
+  const z=await JSZip.loadAsync(await f.arrayBuffer());
+  const xml=async n=>z.file(n)?new DOMParser().parseFromString(await z.file(n).async("string"),"application/xml"):null;
+  const tous=(e,n)=>e?[...e.getElementsByTagName(n)]:[];
+  const val=(e,n)=>tous(e,n)[0]?.getAttribute("w:val");
+  const doc=await xml("word/document.xml"),num=await xml("word/numbering.xml"),sty=await xml("word/styles.xml");
+  const abs={},nums={},styles={},compteurs={};
+  tous(num,"w:abstractNum").forEach(a=>{abs[a.getAttribute("w:abstractNumId")]=tous(a,"w:lvl").reduce((o,l)=>{o[l.getAttribute("w:ilvl")]={fmt:val(l,"w:numFmt"),txt:val(l,"w:lvlText")||"",debut:+(val(l,"w:start")||1)};return o;},{});});
+  tous(num,"w:num").forEach(n=>{nums[n.getAttribute("w:numId")]=val(n,"w:abstractNumId");});
+  tous(sty,"w:style").forEach(s=>{const p=tous(s,"w:numPr")[0];if(p)styles[s.getAttribute("w:styleId")]=p;});
+  const romain=n=>{let r="";for(const[v,t]of[[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]])while(n>=v){r+=t;n-=v;}return r;};
+  const ecrire=(n,fmt)=>/Roman/.test(fmt)?romain(n):/Letter/.test(fmt)?String.fromCharCode(64+n):String(n);
+  function etiquette(p){
+    const np=tous(p,"w:numPr")[0]||styles[val(p,"w:pStyle")];if(!np)return"";
+    const id=val(np,"w:numId"),niv=+(val(np,"w:ilvl")||0),a=abs[nums[id]];if(!a||!a[niv])return"";
+    if(a[niv].fmt==="bullet")return"• ";
+    const c=compteurs[nums[id]]=compteurs[nums[id]]||[];
+    c[niv]=c[niv]===undefined?a[niv].debut:c[niv]+1;c.length=niv+1;
+    const t=a[niv].txt.replace(/%(\d)/g,(_,k)=>ecrire(c[k-1]??a[k-1]?.debut??1,a[k-1]?.fmt||"decimal"));
+    return /chapitre|^\d+\.\d+/i.test(t)?t+" ":"• ";
+  }
+  const tableau=p=>{for(let n=p;n;n=n.parentNode)if(n.nodeName==="w:tbl")return true;return false;};
+  return tous(doc,"w:p").map(p=>{const e=etiquette(p),t=tous(p,"*").map(n=>n.nodeName==="w:t"?n.textContent:n.nodeName==="w:br"||n.nodeName==="w:tab"?" ":"").join("").trim();
+    return tableau(p)||!t?"":(/^(\d|chapitre)/i.test(t)&&e!=="• "?"":e)+t;}).filter(Boolean).join("\n");
+}
 async function extraire(f){
+  if(/^image\//.test(f.type)||/\.(jpe?g|png|webp)$/i.test(f.name))return ocr(f);
   if(/\.pdf$/i.test(f.name)){
     const B="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-    if(!window.pdfjsLib)await new Promise((ok,ko)=>{const s=document.createElement("script");s.src=B+"pdf.min.js";s.onload=ok;s.onerror=ko;document.head.append(s);});
+    await charger(B+"pdf.min.js","pdfjsLib");
     pdfjsLib.GlobalWorkerOptions.workerSrc=B+"pdf.worker.min.js";
     const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;let out="";
-    for(let p=1;p<=doc.numPages;p++){let y=null;for(const i of (await(await doc.getPage(p)).getTextContent()).items){const ny=Math.round(i.transform[5]);if(y!==null&&Math.abs(ny-y)>3)out+="\n";out+=i.str;y=ny;}out+="\n";}
+    for(let p=1;p<=doc.numPages;p++){
+      const page=await doc.getPage(p);let y=null,t="";
+      for(const i of (await page.getTextContent()).items){const ny=Math.round(i.transform[5]);if(y!==null&&Math.abs(ny-y)>3)t+="\n";t+=i.str;y=ny;}
+      if(t.trim().length<40){toast(`Page scannée ${p}/${doc.numPages} : lecture en cours…`);const vue=page.getViewport({scale:2}),c=document.createElement("canvas");c.width=vue.width;c.height=vue.height;await page.render({canvasContext:c.getContext("2d"),viewport:vue}).promise;t=await ocr(c);}
+      out+=t+"\n";
+    }
     return out;
   }
-  if(/\.docx$/i.test(f.name)){
-    const x=await(await JSZip.loadAsync(await f.arrayBuffer())).file("word/document.xml").async("string");
-    return [...new DOMParser().parseFromString(x,"application/xml").getElementsByTagName("w:p")].map(p=>[...p.getElementsByTagName("w:t")].map(t=>t.textContent).join("")).join("\n");
-  }
+  if(/\.docx$/i.test(f.name))return lireDocx(f);
   if(/\.txt$/i.test(f.name))return f.text();
   throw 0;
 }
@@ -3927,7 +3966,7 @@ const COURTE=["Contexte et pertinence de l’étude","Problématique","Hypothès
 function ouvrir(){
   const o=document.createElement("div");o.className="pop plein";
   o.innerHTML=`<div><div class="in"><button type="button" class="btn-sm" id="kr">← Retour</button><h1 style="margin:12px 0">Mon canevas</h1>
-  <p>Importez ou collez le canevas : le logiciel le suit tel quel.</p><input type="file" id="kf" accept=".pdf,.docx,.txt">
+  <p>Importez ou collez le canevas : le logiciel le suit tel quel.</p><input type="file" id="kf" accept=".pdf,.docx,.txt,image/*" multiple><small>Word, PDF (même scanné), texte ou photos des pages. Les scans et photos demandent Internet et un peu de patience.</small>
   <textarea id="kt" style="min-height:220px" placeholder="Ou collez le canevas ici"></textarea>
   <button type="button" class="btn-ghost" id="kp">Canevas publié de mon université</button>
   <button type="button" class="btn-primary" id="kv">👁️ Visualiser</button><div id="kq"></div><div id="ko"></div>
@@ -3942,7 +3981,7 @@ function ouvrir(){
     if(!lu.intro.length)plan2.intro=v("intro")==="std"?de(2):v("intro")==="court"?COURTE:["Introduction"];
     if(!lu.fin.length)plan2.fin=v("fin")==="std"?["Conclusion générale","Bibliographie","Annexes"]:["Conclusion générale","Bibliographie"];
     const l=(t,a)=>a.length?`<p style="margin:10px 0 2px"><b>${esc(t)}</b></p>`+a.map(n=>`<div style="padding-left:14px">${esc(n)}</div>`).join(""):"";
-    q("#ko").innerHTML=`<div class="paper-page" style="margin-top:12px">${l("PRÉLIMINAIRES",plan2.pre)}${l("INTRODUCTION GÉNÉRALE",plan2.intro)}${plan2.chaps.map((c,i)=>l(`CHAPITRE ${i+1}. ${c.t}`,c.p.length?c.p.map((n,j)=>`${i+1}.${j+1}. ${n}`):["Contenu du chapitre"])).join("")}${l("FIN DU MÉMOIRE",plan2.fin)}</div><button type="button" class="btn-emerald" id="ka">✔ Appliquer ce plan</button>`;
+    q("#ko").innerHTML=`<div class="paper-page" style="margin-top:12px">${l("PRÉLIMINAIRES",plan2.pre)}${l("INTRODUCTION GÉNÉRALE",plan2.intro)}${plan2.chaps.map((c,i)=>l(`CHAPITRE ${i+1}. ${c.t}`,c.p.length?c.p.map((n,j)=>/^\d+\.\d/.test(n)?n:`${i+1}.${j+1}. ${n}`):["Contenu du chapitre"])).join("")}${l("FIN DU MÉMOIRE",plan2.fin)}</div><button type="button" class="btn-emerald" id="ka">✔ Appliquer ce plan</button>`;
     q("#ka").onclick=()=>{snapshotVersion("avant canevas");acc.d._canevas=plan2;acc.d._all="1";appliquer();reprendre();save();o.remove();home();toast("Canevas appliqué.");};
   }
   function visualiser(){
@@ -3954,7 +3993,10 @@ function ouvrir(){
     o.querySelectorAll("#kq select").forEach(x=>x.onchange=composer);composer();
   }
   q("#kr").onclick=()=>o.remove();q("#kv").onclick=visualiser;q("#kt").oninput=vider;
-  q("#kf").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const t=(await extraire(f)).trim();if(t.length<30)return toast("Aucun texte lisible (document scanné ?).");q("#kt").value=t;visualiser();}catch(x){toast("Lecture impossible : PDF, .docx ou .txt.");}};
+  q("#kf").onchange=async e=>{const F=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,"fr",{numeric:true}));if(!F.length)return;
+    vider();q("#kq").innerHTML='<p class="status-msg">Lecture du canevas en cours, ne fermez pas la page…</p>';
+    try{let t="";for(const f of F)t+=(await extraire(f))+"\n";t=t.trim();q("#kq").innerHTML="";if(t.length<30)return toast("Aucun texte lisible : reprenez des photos plus nettes.");q("#kt").value=t;visualiser();toast("Vérifiez l’aperçu ; corrigez le texte puis touchez Visualiser si besoin.");}
+    catch(x){q("#kq").innerHTML='<p class="status-msg err">Lecture impossible. Vérifiez Internet. Un ancien fichier .doc doit être enregistré en .docx.</p>';}};
   q("#kp").onclick=async()=>{const c=acc.d.univ&&(await db.ref("canevas/"+slug(acc.d.univ)).get()).val();if(c){q("#kt").value=c.texte;visualiser();}else toast("Aucun canevas publié.");};
   q("#kx").onclick=()=>{if(!confirm("Revenir au canevas standard ?"))return;delete acc.d._canevas;appliquer();save();o.remove();home();};
 }
