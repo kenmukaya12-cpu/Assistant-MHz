@@ -2842,6 +2842,7 @@ function pdf() {
   const addContPage = () => { doc.addPage(); y = 26; addDot(); };
   const room = h => { if (y + h > H_MAX) addContPage(); };
   const para = (t, just = true, ind = 0, hang = false) => {
+    if (window.amImg && /^§F\d+§$/.test(t)) { amImg(doc, t, room, () => y, v => { y = v; }); return; }
     font(0, 12); const lineW = W - ind; const L = doc.splitTextToSize(clean(t), lineW);
     L.forEach((l, i) => {
       room(6.3); font(0, 12);
@@ -4131,7 +4132,7 @@ detectAcronyms=(d=acc?.d||{})=>{const res=new Map(sig0(d).split("\n").filter(Boo
 
 /* Tableaux / figures demandés par le canevas : « À compléter » au bon endroit */
 const demande=n=>/tableau|figure|graphique|sch[ée]ma/i.test(n+" "+(H[n]||""));
-function marquer(){const d=acc.d,old={};if(d._canevas)for(let i=2;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),k=S[i][0]+n;if(demande(n)&&!String(d[k]||"").includes(" | ")){old[k]=d[k];d[k]=((d[k]||"")+"\n[À COMPLÉTER : tableau ou figure à placer ici]").trim();}});return()=>Object.assign(d,old);}
+function marquer(){const d=acc.d,old={};if(d._canevas)for(let i=2;i<S.length;i++)S[i][1].forEach(x=>{const n=x.replace("*",""),k=S[i][0]+n;if(demande(n)&&!String(d[k]||"").includes(" | ")&&!window.amFig?.(k)){old[k]=d[k];d[k]=((d[k]||"")+"\n[À COMPLÉTER : tableau ou figure à placer ici]").trim();}});return()=>Object.assign(d,old);}
 const URLS=location.origin+location.pathname, MERCI="Merci d’avoir préparé votre mémoire avec Assistant Mémoire RDC. Suivez et mettez à jour votre travail sur le site :";
 const pdf7=pdf;
 pdf=()=>{const fin=marquer(),J=window.jspdf?.jsPDF;
@@ -4186,6 +4187,54 @@ admin=()=>{admin7();const see=$("#see").onclick;$("#see").onclick=async()=>{
   if(auth.currentUser?.email===ADM){const[p,v]=await Promise.all([l("projets"),l("vues")]);for(const o of [p,v])for(const u in o||{})dates[u]=Math.max(dates[u]||0,o[u].at||0);}
   await see();if(auth.currentUser?.email!==ADM)return;await premium().catch(()=>{});
   const m=$("#menuAdm");if(m){const b=document.createElement("button");b.type="button";b.textContent="⭐ Premium";$("#admPrem")?.classList.add("cache");b.onclick=()=>$("#admPrem").classList.toggle("cache");m.append(b);}};};
+})();
+</script>
+<script>
+(()=>{
+const figs=()=>{const d=acc.d;d._pid=d._pid||String(Date.now());acc.figs=acc.figs||{};return acc.figs[d._pid]=acc.figs[d._pid]||{};};
+window.amFig=k=>acc?.d?._pid&&acc.figs?.[acc.d._pid]?.[k]?.length;
+async function enImage(f){
+  let src;
+  if(/\.pdf$/i.test(f.name)){
+    const B="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    if(!window.pdfjsLib)await new Promise((ok,ko)=>{const s=document.createElement("script");s.src=B+"pdf.min.js";s.onload=ok;s.onerror=ko;document.head.append(s);});
+    pdfjsLib.GlobalWorkerOptions.workerSrc=B+"pdf.worker.min.js";
+    const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;
+    const n=doc.numPages>1?+prompt(`Quelle page contient la figure ? (1 à ${doc.numPages})`,"1"):1;
+    const p=await doc.getPage(n),v=p.getViewport({scale:1.6}),c=document.createElement("canvas");c.width=v.width;c.height=v.height;
+    await p.render({canvasContext:c.getContext("2d"),viewport:v}).promise;src=c;
+  }else src=await createImageBitmap(f);
+  const r=Math.min(1,900/src.width,1100/src.height),c=document.createElement("canvas");c.width=src.width*r;c.height=src.height*r;
+  const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
+  return{src:c.toDataURL("image/jpeg",.7),w:c.width,h:c.height};
+}
+const form8=form;
+form=()=>{form8();$$("textarea[data-k]").forEach(a=>{const k=a.dataset.k,box=document.createElement("div");a.after(box);
+  const voir=()=>{const L=figs()[k]||[];box.innerHTML=L.map((g,i)=>`<div class="src-item"><img src="${g.src}" alt="" style="max-width:100%;max-height:160px"><small>${esc(g.titre)}</small><button type="button" class="btn-sm btn-danger" data-i="${i}">Retirer</button></div>`).join("")+'<label class="btn btn-sm">🖼️ Importer une figure (image ou PDF)<input type="file" accept="image/*,.pdf" hidden></label>';
+    box.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{L.splice(+b.dataset.i,1);save();voir();});
+    box.querySelector("input").onchange=async e=>{if(Object.values(figs()).flat().length>=8)return toast("8 figures maximum par projet.");
+      try{const g=await enImage(e.target.files[0]);g.titre=prompt("Titre de la figure")||"Sans titre";(figs()[k]=figs()[k]||[]).push(g);if(!save())toast("Mémoire du téléphone pleine : retirez une figure.");voir();}catch(x){toast("Fichier illisible.");}};};
+  voir();});};
+/* Place les figures sous leur partie pendant l’export */
+let liste=[];
+function poser(){const d=acc.d,old={};liste=[];
+  for(let i=1;i<S.length;i++)S[i][1].forEach(x=>{const k=S[i][0]+x.replace("*",""),L=amFig(k)?figs()[k]:null;if(!L)return;old[k]=d[k];
+    d[k]=((d[k]||"")+L.map(g=>{liste.push(g);return`\n§F${liste.length-1}§\nFigure ${liste.length} : ${g.titre}`;}).join("")).trim();});
+  return()=>Object.assign(d,old);}
+window.amImg=(doc,t,room,lireY,ecrireY)=>{const g=liste[+t.slice(2,-1)];if(!g)return;const r=Math.min(150/g.w,180/g.h),w=g.w*r,h=g.h*r;room(h+8);doc.addImage(g.src,"JPEG",105-w/2,lireY(),w,h);ecrireY(lireY()+h+8);};
+const pdf8=pdf;
+pdf=()=>{const fin=poser();try{pdf8();}finally{fin();}};
+const w8=word;
+word=async()=>{const fin=poser();let b;try{b=await w8();}finally{fin();}
+  if(!liste.length)return b;
+  const z=await JSZip.loadAsync(b),lit=n=>z.file(n).async("string");let d=await lit("word/document.xml");
+  d=d.replace(/<w:p>(?:(?!<\/w:p>).)*?>§F(\d+)§<\/w:t><\/w:r><\/w:p>/g,(m,i)=>{const g=liste[i],r=Math.min(5400000/g.w,6500000/g.h),cx=Math.round(g.w*r),cy=Math.round(g.h*r),n=+i+1;
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="fig${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="fig${n}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="fig${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;});
+  liste.forEach((g,i)=>z.file(`word/media/fig${i}.jpg`,g.src.split(",")[1],{base64:true}));
+  const R="word/_rels/document.xml.rels",T="[Content_Types].xml";
+  z.file(R,(await lit(R)).replace("</Relationships>",liste.map((g,i)=>`<Relationship Id="fig${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/fig${i}.jpg"/>`).join("")+"</Relationships>"));
+  z.file(T,(await lit(T)).replace("</Types>",'<Default Extension="jpg" ContentType="image/jpeg"/></Types>'));
+  z.file("word/document.xml",d);return z.generateAsync({type:"blob"});};
 })();
 </script>
 </body>
