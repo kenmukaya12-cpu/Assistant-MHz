@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mon atelier</title>
+<style>body{font-family:system-ui,sans-serif;margin:auto;padding:16px;max-width:700px;background:#f6f3ec;color:#162233}.c{background:#fff;border:1px solid #ded7c8;border-radius:12px;padding:14px;margin:12px 0}button,.b{display:block;width:100%;box-sizing:border-box;padding:12px;margin:8px 0;border:0;border-radius:9px;background:#0f2b46;color:#fff;font:inherit;text-align:center}textarea,input:not([type=file]):not([type=checkbox]){width:100%;box-sizing:border-box;padding:10px;font:inherit}.m{border-top:1px solid #ded7c8;padding:8px 0}.m button{display:inline-block;width:auto;padding:7px 12px;margin:4px 6px 0 0}iframe{width:100%;height:85vh;border:2px solid #b5892a;border-radius:10px;background:#fff}pre{white-space:pre-wrap;word-break:break-word;font-size:12px}.err{color:#a62e2e}.ok{color:#127350}</style></head><body>
+<h2>🛠️ Mon atelier</h2>
+<div class="c"><b>1. Mon code</b><p id="etat"></p><label class="b">Choisir le fichier<input type="file" id="base" accept=".html,.txt" hidden></label><button id="annuler">↩️ Revenir à la base précédente</button><input id="rech" placeholder="Chercher un texte dans mon code"><pre id="res"></pre></div>
+<div class="c"><b>2. Modifications</b><div id="liste"></div><label class="b">Ajouter un fichier<input type="file" id="mod" accept=".html,.txt" multiple hidden></label><textarea id="coller" rows="4" placeholder="Ou collez ici une modification"></textarea><button id="ajc">Ajouter le texte collé</button></div>
+<div class="c"><b>3. Vérifier et essayer</b><p>⚠ L’essai utilise votre vraie base Firebase : prenez un compte d’essai.</p><button id="ver">✅ Vérifier</button><button id="test">👁️ Tester</button><button id="dl">⬇️ Télécharger index.html</button><button id="fixer">📌 Garder comme nouvelle base</button><button id="sauve">💾 Sauvegarder l’atelier</button><label class="b">📂 Restaurer une sauvegarde<input type="file" id="rest" accept=".json" hidden></label><button id="raz">Tout effacer</button><p id="msg" role="status"></p><pre id="erreurs" class="err"></pre></div>
+<div id="vue"></div>
+<script>
+const $=i=>document.getElementById(i);
+let E={base:"",nom:"",avant:null,mods:[]};
+const bd=new Promise((ok,ko)=>{const r=indexedDB.open("atelier",1);r.onupgradeneeded=()=>r.result.createObjectStore("e");r.onsuccess=()=>ok(r.result);r.onerror=ko;});
+const req=async(mode,f)=>{const d=await bd;return new Promise((ok,ko)=>{const t=d.transaction("e",mode),r=f(t.objectStore("e"));t.oncomplete=()=>ok(r.result);t.onerror=ko;});};
+const dire=(t,c="ok")=>{$("msg").textContent=t;$("msg").className=c;};
+const garder=()=>req("readwrite",s=>s.put(E,"e")).catch(()=>dire("Sauvegarde impossible sur cet appareil : le travail sera perdu à la fermeture.","err"));
+const propre=t=>t.replace(/\r\n/g,"\n");
+function voir(){
+  $("etat").textContent=E.base?`✔ ${E.nom} (${Math.round(E.base.length/1000)} Ko)`:"Aucun code chargé.";
+  $("annuler").hidden=!E.avant;$("liste").textContent="";
+  E.mods.forEach((m,i)=>{const d=document.createElement("div");d.className="m";
+    const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.checked=!m.off;c.onchange=()=>{m.off=!c.checked;garder();};l.append(c,` ${i+1}. ${m.nom}`);d.append(l,document.createElement("br"));
+    const bouton=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=()=>{f();garder();voir();};d.append(b);};
+    if(i)bouton("↑",()=>{[E.mods[i-1],E.mods[i]]=[m,E.mods[i-1]];});
+    bouton("Retirer",()=>E.mods.splice(i,1));$("liste").append(d);});
+}
+function controler(code){
+  const re=/<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;let m,n=0;
+  while((m=re.exec(code))){n++;if(/src=|application\/json|text\/x-/.test(m[1]||""))continue;
+    try{new Function(m[2]);}catch(e){throw `Erreur de syntaxe dans le script n° ${n} : ${e.message}`;}}
+}
+function assembler(){
+  if(!E.base)throw "Chargez d’abord votre code.";
+  if(!/<\/body>\s*<\/html>\s*$/i.test(E.base))throw "Le code semble incomplet : il doit finir par </body></html>.";
+  let s=E.base;
+  for(const m of E.mods.filter(x=>!x.off)){
+    let t=m.texte;
+    const r=t.match(/<script type="application\/json" data-remplacer>([\s\S]*?)<\/script>/);
+    if(r){for(const [a,b] of JSON.parse(r[1])){if(!a||!s.includes(a))throw `${m.nom} : texte à remplacer introuvable : ${String(a).slice(0,60)}`;s=s.split(a).join(b);}t=t.replace(r[0],"");}
+    t=t.trim();if(!t)continue;
+    if(s.includes(t))throw m.nom+" : cette modification est déjà dans le code.";
+    const i=s.lastIndexOf("</body>");s=s.slice(0,i)+t+"\n"+s.slice(i);
+  }
+  controler(s);return s;
+}
+const faire=f=>async()=>{dire("");try{await f(assembler());}catch(e){dire(String(e.message||e),"err");}};
+const telecharger=(n,t,type)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type}));a.download=n;a.click();};
+const ajouter=(nom,texte)=>{const i=E.mods.findIndex(x=>x.nom===nom),m={nom,texte:propre(texte)};if(i<0)E.mods.push(m);else E.mods[i]=m;garder();voir();};
+$("base").onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=propre(await f.text());if(E.base)E.avant={base:E.base,nom:E.nom};E.base=t;E.nom=f.name;garder();voir();e.target.value="";};
+$("mod").onchange=async e=>{for(const f of e.target.files)ajouter(f.name,await f.text());e.target.value="";};
+$("ajc").onclick=()=>{const t=$("coller").value.trim();if(!t)return;ajouter("texte-collé-"+(E.mods.length+1),t);$("coller").value="";};
+$("annuler").onclick=()=>{if(!confirm("Revenir à la base précédente ?"))return;Object.assign(E,E.avant,{avant:null});garder();voir();};
+$("rech").oninput=e=>{const q=e.target.value.toLowerCase();if(q.length<3){$("res").textContent="";return;}const L=E.base.split("\n"),r=[];L.forEach((l,i)=>{if(r.length<20&&l.toLowerCase().includes(q))r.push(`ligne ${i+1} : ${l.trim().slice(0,120)}`);});$("res").textContent=r.join("\n")||"Introuvable.";};
+$("ver").onclick=faire(()=>dire(`Syntaxe correcte, ${E.mods.filter(x=>!x.off).length} modification(s) active(s).`));
+$("test").onclick=faire(s=>{$("erreurs").textContent="";
+  const espion='<script>addEventListener("error",e=>parent.postMessage({atelier:e.message+" (ligne "+e.lineno+")"},"*"));addEventListener("unhandledrejection",e=>parent.postMessage({atelier:String(e.reason&&e.reason.message||e.reason)},"*"));<\/script>';
+  const f=document.createElement("iframe");f.title="Essai";f.srcdoc=s.replace(/<head[^>]*>/i,h=>h+espion);$("vue").replaceChildren(f);f.scrollIntoView();});
+addEventListener("message",e=>{if(e.data?.atelier)$("erreurs").textContent+="⚠ "+e.data.atelier+"\n";});
+$("dl").onclick=faire(s=>telecharger("index.html",s,"text/html"));
+$("fixer").onclick=faire(s=>{if(!confirm("Garder ce résultat comme nouvelle base ?"))return;E.avant={base:E.base,nom:E.nom};E.base=s;E.nom="base du "+new Date().toLocaleString("fr-FR");E.mods=[];garder();voir();});
+$("sauve").onclick=()=>telecharger("atelier-sauvegarde.json",JSON.stringify(E),"application/json");
+$("rest").onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(typeof o.base!=="string"||!Array.isArray(o.mods))throw 0;E=o;garder();voir();dire("Sauvegarde restaurée.");}catch(x){dire("Fichier de sauvegarde invalide.","err");}e.target.value="";};
+$("raz").onclick=()=>{if(confirm("Effacer le code et les modifications de l’atelier ?")){E={base:"",nom:"",avant:null,mods:[]};garder();$("vue").textContent="";voir();}};
+req("readonly",s=>s.get("e")).then(v=>{if(v)E=v;voir();}).catch(()=>voir());
+</script></body></html>
