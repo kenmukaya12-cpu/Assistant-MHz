@@ -4237,5 +4237,104 @@ word=async()=>{const fin=poser();let b;try{b=await w8();}finally{fin();}
   z.file("word/document.xml",d);return z.generateAsync({type:"blob"});};
 })();
 </script>
+<script>
+(()=>{
+const ADM="243971160692@hacken-memoire.app", l=async p=>(await db.ref(p).get()).val(), uid=()=>auth.currentUser.uid;
+const fen=h=>{const o=document.createElement("div");o.className="pop";o.innerHTML=`<div style="max-height:85vh;overflow:auto">${h}<button type="button" class="btn-ghost x">Fermer</button></div>`;o.querySelector(".x").onclick=()=>o.remove();document.body.append(o);return o;};
+const AVIS="Avant de télécharger : faites vérifier votre mémoire par votre directeur ou par un expert (option Premium). Relisez vos données et vos sources.\n\nContinuer ?";
+async function droits(){
+  const[p,t,f]=await Promise.all([l("paye/"+uid()),l("derogations/"+uid()),l("parrainages/"+uid())]);
+  const complet=!!p||!!(t&&Date.now()-t<7*DAY_MS), n=Object.values(f||{}).filter(x=>x.pct>=20).length;
+  return{complet,n,intro:complet||n>=5};
+}
+const payer=()=>fen(`<h2>Mémoire complet : 10 $</h2><p>Réglez avec l’équipe, qui activera votre compte.</p>${link(wa(WA,`Bonjour, je veux payer 10 $ pour télécharger mon mémoire. Nom : ${userName()} | Numéro : ${key.slice(8)}`),"💬 Payer avec l’équipe")}`);
+async function sortir(fmt){if(fmt==="pdf")pdf();else await file("memoire.docx",await word());}
+let occupe=false;
+generate=async fmt=>{if(occupe)return;occupe=true;
+  try{if(!userName())return toast("Renseignez votre nom complet.");
+    if(!(await droits()).complet)return payer();
+    if(confirm(AVIS))await sortir(fmt);
+  }catch(e){toast("Vérifiez votre connexion.");}finally{occupe=false;}};
+async function introduction(fmt){if(occupe)return;occupe=true;
+  try{const r=await droits();
+    if(!r.intro)return fen(`<h2>Introduction seule</h2><p>Partagez votre lien à 5 personnes qui atteignent 20 % : <b>${r.n}/5</b>. Le lien est sur le tableau de bord.</p>`);
+    if(!confirm(AVIS))return;
+    if(timer)push();
+    const d=acc.d,prelim=S[1][1],seul={univ:d.univ,_canevas:d._canevas,_all:d._all,_src:d._src,_pid:d._pid};
+    for(const k in d)if(k.startsWith(S[0][0])||k.startsWith(S[2][0]))seul[k]=d[k];
+    if(!S[2][1].some(x=>seul[S[2][0]+x.replace("*","")]))return toast("Rédigez d’abord l’introduction.");
+    acc.d=seul;S[1][1]=[];
+    try{await sortir(fmt);}finally{acc.d=d;S[1][1]=prelim;}
+  }catch(e){toast("Génération impossible.");}finally{occupe=false;}}
+
+/* Impression : mémoire payé seulement */
+const prev=previewView;
+previewView=()=>{document.body.classList.remove("am-ok");prev();const b=$("#pvPrint");if(b)b.onclick=async()=>{if(!(await droits()).complet)return payer();if(!confirm(AVIS))return;document.body.classList.add("am-ok");window.print();setTimeout(()=>document.body.classList.remove("am-ok"),3000);};};
+
+/* Contrôle des citations */
+const audit=auditMemoire;
+auditMemoire=(d=acc?.d||{})=>{const a=audit(d);
+  const refs=((d._src||[]).map(z=>z.a).join(" ")+" "+allKeys().filter(k=>/bibliograph|référence/i.test(k)).map(k=>d[k]||"").join(" ")).toLowerCase();
+  const txt=allKeys().filter(k=>!/bibliograph|référence|épigraphe/i.test(k)).map(k=>d[k]||"").join(" ");
+  const abs=[...new Set([...txt.matchAll(/\(([A-ZÉ][A-Za-zÀ-ÿ’-]+)[^()]{0,40}?(?:19|20)\d{2}\)/g)].map(m=>m[1]))].filter(n=>!refs.includes(n.toLowerCase()));
+  if(abs.length){a.score=Math.max(0,a.score-Math.min(8,abs.length*2));a.tips.unshift({level:"warn",cat:"Citations",title:`${abs.length} auteur(s) cité(s) absent(s) de la bibliographie`,detail:abs.slice(0,6).join(", "),targetStep:S.length-1});}
+  return a;};
+
+/* Soutenance et signalement */
+function soutenance(){const v=n=>(fieldVal(2,n)||"").split("\n")[0].slice(0,160),s=fieldVal(0,"Sujet du mémoire")||"votre sujet";
+  const Q=[`Pourquoi avoir choisi « ${s} » ?`,`Quelle est votre question principale ? ${v("Problématique")}`,"Pourquoi ces hypothèses, et sont-elles confirmées ?","Comment avez-vous choisi votre échantillon et collecté vos données ?","Quel auteur a le plus guidé votre analyse, et pourquoi ?","Quelles sont les limites de votre travail ?","Quelle recommandation est la plus réaliste ?"];
+  fen(`<h2>Préparer la soutenance</h2><h3>Questions probables du jury</h3>${Q.map((q,i)=>`<p>${i+1}. ${esc(q)}</p>`).join("")}<h3>Présentation (10 minutes)</h3><p>Sujet et intérêt (1 min), problématique et hypothèses (2), méthode (2), résultats (3), conclusion et recommandations (2).</p>`);}
+function signaler(){const o=fen('<h2>Signaler un problème</h2><textarea placeholder="Que s’est-il passé ? Sur quel écran ?" maxlength="1000"></textarea><button type="button" class="btn-primary s">Envoyer</button>');
+  o.querySelector(".s").onclick=async()=>{const t=o.querySelector("textarea").value.trim();if(!t)return;try{await db.ref("signalements/"+uid()).push({t,nom:userName(),tel:key.slice(8),at:Date.now()});o.remove();toast("Merci, problème envoyé.");}catch(e){toast("Envoi impossible.");}};}
+const accueil=home;
+home=()=>{accueil();
+  $(".page-head").insertAdjacentHTML("afterend",`<div class="card"><h2>Télécharger</h2><p>Introduction seule : gratuite avec 5 filleuls à 20 %. Mémoire complet (tout en une fois) : <b>10 $</b>.</p><div class="row"><button type="button" id="iW">Introduction Word</button><button type="button" id="iP">Introduction PDF</button></div><div class="row"><button type="button" id="sout">🎤 Soutenance</button><button type="button" id="sig">🐞 Signaler</button></div></div>`);
+  $("#iW").onclick=()=>introduction("word");$("#iP").onclick=()=>introduction("pdf");$("#sout").onclick=soutenance;$("#sig").onclick=signaler;};
+/* Anciens textes sur les points et l’approbation */
+new MutationObserver(()=>{$$("#parrain p,#app .card-ok p").forEach(p=>{if(/1 export =|Export : remplissez/.test(p.textContent))p.textContent="5 filleuls à 20 % = introduction gratuite. Mémoire complet : 10 $.";});}).observe($("#app"),{childList:true,subtree:true});
+
+/* ADM : paiements et signalements */
+async function gerer(){const[pr,py,sg]=await Promise.all(["projets","paye","signalements"].map(l));$("#admPaye")?.remove();
+  $("#r").insertAdjacentHTML("afterend",`<div class="card cache" id="admPaye"><h2>Paiements 10 $</h2><input id="pq" placeholder="Nom ou numéro">${Object.entries(pr||{}).map(([u,p])=>`<div class="src-item pl">${esc(p.nom||"Sans nom")} · ${esc(p.tel||"")} <button type="button" class="btn-sm ${py?.[u]?"btn-danger":"btn-emerald"}" data-u="${esc(u)}">${py?.[u]?"Retirer":"Activer (payé)"}</button></div>`).join("")}<h2>Problèmes signalés</h2>${Object.values(sg||{}).flatMap(Object.values).sort((a,b)=>b.at-a.at).slice(0,30).map(x=>`<div class="src-item"><b>${esc(x.nom)}</b> (${esc(x.tel)})<p>${esc(x.t)}</p></div>`).join("")||"<p>Aucun.</p>"}</div>`);
+  const L=$$("#admPaye .pl"),voir=()=>{const v=$("#pq").value.toLowerCase();L.forEach((e,i)=>e.classList.toggle("cache",v?!e.textContent.toLowerCase().includes(v):i>=5));};$("#pq").oninput=voir;voir();
+  $$("#admPaye [data-u]").forEach(b=>b.onclick=async()=>{const r=db.ref("paye/"+b.dataset.u);if(!confirm("Confirmer ?"))return;await(py?.[b.dataset.u]?r.remove():r.set(Date.now()));await gerer();$("#admPaye").classList.remove("cache");});}
+const adm=admin;
+admin=()=>{adm();const see=$("#see").onclick;$("#see").onclick=async()=>{await see();if(auth.currentUser?.email!==ADM)return;await gerer();
+  const m=$("#menuAdm");if(m){const b=document.createElement("button");b.type="button";b.textContent="💵 Paiements et signalements";b.onclick=()=>$("#admPaye").classList.toggle("cache");m.append(b);}};};
+})();
+</script>
+<script>
+(()=>{
+const l=async p=>(await db.ref(p).get()).val(), uid=()=>auth.currentUser.uid;
+/* Fabrique le même PDF que celui du téléchargement, sans le télécharger */
+async function fabriquer(){
+  const f=file,el=$("#msg"),h=el?.innerHTML,c=el?.className;let blob=null;
+  file=(n,b)=>{blob=b;};
+  try{pdf();}finally{file=f;if(el){el.innerHTML=h;el.className=c;}}
+  if(!blob||!blob.size)throw new Error("vide");
+  return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=ko;r.readAsDataURL(blob);});
+}
+const accueil=home;
+home=()=>{accueil();const b=$("#expert");if(!b)return;b.onclick=async()=>{
+  const p=await l("premium/"+uid());
+  const o=document.createElement("div");o.className="pop";
+  o.innerHTML=`<div style="max-height:85vh;overflow:auto"><h2>Vérification par un expert (10 $)</h2><p>${!p?"Envoyez votre demande, puis réglez avec l’équipe.":p.actif?"Premium activé. Envoyez votre mémoire en PDF à l’expert.":"Demande envoyée : en attente d’activation."}</p>${p?.avis?`<div class="help-box" style="white-space:pre-wrap"><b>Remarques de l’expert :</b>\n${esc(p.avis)}</div>`:""}${!p?'<button type="button" class="btn-gold g">Envoyer ma demande</button>':""}${p?.actif?'<button type="button" class="btn-gold e">Envoyer mon mémoire (PDF)</button>':""}<p class="status-msg s" role="status"></p>${link(wa(WA,"Bonjour, je demande la vérification premium (10 $) de mon mémoire."),"💬 Contacter l’équipe")}<button type="button" class="btn-ghost x">Fermer</button></div>`;
+  document.body.append(o);o.querySelector(".x").onclick=()=>o.remove();
+  const g=o.querySelector(".g"),e=o.querySelector(".e"),s=o.querySelector(".s");
+  if(g)g.onclick=async()=>{await db.ref("premium/"+uid()).set({nom:userName(),tel:key.slice(8),at:Date.now()});o.remove();toast("Demande envoyée.");};
+  if(e)e.onclick=async()=>{if(!userName())return toast("Renseignez votre nom complet.");e.disabled=true;s.textContent="Préparation du PDF…";
+    try{const data=await fabriquer();if(data.length>8e6){s.textContent="PDF trop lourd : retirez quelques figures.";return;}
+      s.textContent="Envoi…";await db.ref("premiumDocs/"+uid()).set({nom:userName(),pdf:data,at:Date.now()});s.textContent="✔ Mémoire envoyé à l’expert.";}
+    catch(x){s.textContent="Échec : le PDF n’a pas pu être créé ou envoyé. Signalez le problème.";}finally{e.disabled=false;}};
+};};
+/* ADM : télécharger le PDF sous le nom complet */
+new MutationObserver(()=>{$$("#admPrem [data-u]").forEach(c=>{const m=c.querySelector(".m");if(!m)return;
+  const b=document.createElement("button");b.type="button";b.className="btn-sm dl";b.textContent="⬇️ Télécharger le PDF";m.replaceWith(b);
+  b.onclick=async()=>{try{const d=await l("premiumDocs/"+c.dataset.u);if(!d?.pdf)return toast("Pas encore de PDF envoyé.");
+    const blob=await(await fetch(d.pdf)).blob(),a=document.createElement("a");a.href=URL.createObjectURL(blob);
+    a.download=(String(d.nom).replace(/[\\/:*?"<>|]/g,"").trim()||"memoire")+".pdf";a.click();safeRevoke(a.href);toast("Envoyé le "+new Date(d.at).toLocaleString("fr-FR"));}
+    catch(x){toast("Téléchargement impossible.");}};});}).observe($("#app"),{childList:true,subtree:true});
+})();
+</script>
 </body>
 </html>
